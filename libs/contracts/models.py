@@ -10,7 +10,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACT_VERSION = "0.2.0"
+CONTRACT_VERSION = "0.3.0"
 
 
 def _normalize_utc(timestamp: datetime) -> datetime:
@@ -171,3 +171,21 @@ class LedgerEntry(Frozen):
     timestamp: _UtcTimestamp
     rationale: str
     outcome: str | None = None  # nullable until resolved
+
+
+class CalendarObservation(Frozen):
+    """One published vintage of an event, including its pre-release schedule."""
+
+    event_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    kind: Literal["CPI", "NFP", "RATE"]
+    event_time: _UtcTimestamp
+    knowable_at: _UtcTimestamp
+    consensus: FiniteFloat | None = None
+    actual: FiniteFloat | None = None
+    scheduled: bool
+
+    @model_validator(mode="after")
+    def _validate_release(self) -> CalendarObservation:
+        if self.actual is not None and self.knowable_at < self.event_time:
+            raise ValueError("Actual value cannot precede the event")
+        return self

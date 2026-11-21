@@ -1,5 +1,6 @@
 from libs.contracts.models import (
     CONTRACT_VERSION,
+    CalendarObservation,
     ComplianceDecision,
     CoordinationMode,
     Direction,
@@ -15,6 +16,7 @@ from libs.contracts.models import (
 
 __all__ = [
     "CONTRACT_VERSION",
+    "CalendarObservation",
     "ComplianceDecision",
     "CoordinationMode",
     "Direction",
