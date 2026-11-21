@@ -45,6 +45,13 @@ features:
     description: "20-period rolling close-to-close annualized volatility"
     required: true
     min_value: 0.0
+  - name: "nav_per_share"
+    category: "fundamental"
+    lookback_periods: 1
+    dtype: "float"
+    description: "Published ETF net asset value per share"
+    required: false
+    min_value: 0.0
   - name: "sentiment_score"
     category: "sentiment"
     lookback_periods: 1
@@ -68,3 +75,4 @@ features:
 
 staleness_max_seconds: 300
 default_fill_method: "forward_fill"
+

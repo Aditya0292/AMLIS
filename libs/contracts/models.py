@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACT_VERSION = "0.4.0"
+CONTRACT_VERSION = "0.5.0"
 
 
 def _normalize_utc(timestamp: datetime) -> datetime:
@@ -196,3 +196,23 @@ class FeatureValue(Frozen):
     name: str = Field(min_length=1)
     knowable_at: _UtcTimestamp
     value: FiniteFloat | bool
+
+
+class PublishedIndicator(Frozen):
+    """Externally supplied ETF NAV or scored sentiment, with publication vintage."""
+
+    symbol: str = Field(min_length=1)
+    kind: Literal["nav_per_share", "sentiment_score"]
+    timestamp: _UtcTimestamp
+    knowable_at: _UtcTimestamp
+    value: FiniteFloat
+
+    @model_validator(mode="after")
+    def _validate_indicator(self) -> PublishedIndicator:
+        if self.timestamp > self.knowable_at:
+            raise ValueError("Indicator cannot precede its measurement")
+        if self.kind == "nav_per_share" and self.value <= 0:
+            raise ValueError("NAV must be positive")
+        if self.kind == "sentiment_score" and abs(self.value) > 1:
+            raise ValueError("Sentiment outside [-1,1]")
+        return self
