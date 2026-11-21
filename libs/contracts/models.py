@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACT_VERSION = "0.3.0"
+CONTRACT_VERSION = "0.4.0"
 
 
 def _normalize_utc(timestamp: datetime) -> datetime:
@@ -189,3 +189,10 @@ class CalendarObservation(Frozen):
         if self.actual is not None and self.knowable_at < self.event_time:
             raise ValueError("Actual value cannot precede the event")
         return self
+
+
+class FeatureValue(Frozen):
+    symbol: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    knowable_at: _UtcTimestamp
+    value: FiniteFloat | bool
