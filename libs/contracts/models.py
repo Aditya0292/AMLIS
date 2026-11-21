@@ -6,12 +6,66 @@ change: bump CONTRACT_VERSION and get both Vedant and Aditya to approve.
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    PlainSerializer,
+    StringConstraints,
+    model_validator,
+)
 
-CONTRACT_VERSION = "0.1.0"
+CONTRACT_VERSION = "0.2.0"
+
+
+def _normalize_utc(timestamp: datetime) -> datetime:
+    try:
+        return timestamp.astimezone(UTC)
+    except OverflowError as error:
+        raise ValueError("timestamp is outside the supported UTC range") from error
+
+
+_UtcTimestamp = Annotated[datetime, AwareDatetime(), AfterValidator(_normalize_utc)]
+_Probability = Annotated[FiniteFloat, Field(ge=0.0, le=1.0)]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _FrozenRoutingValues(Mapping[str, float]):
+    """Keep a snapshot of the supplied mapping without exposing mutable storage."""
+
+    _entries: tuple[tuple[str, float], ...]
+
+    def __getitem__(self, key: str) -> float:
+        for name, value in self._entries:
+            if name == key:
+                return value
+        raise KeyError(key)
+
+    def __iter__(self) -> Iterator[str]:
+        return (key for key, _ in self._entries)
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+
+def _freeze_routing_values(values: Mapping[str, float]) -> Mapping[str, float]:
+    return _FrozenRoutingValues(tuple(values.items()))
+
+
+_RoutingValues = Annotated[
+    Mapping[str, FiniteFloat],
+    AfterValidator(_freeze_routing_values),
+    PlainSerializer(dict, return_type=dict[str, float]),
+]
 
 
 class Frozen(BaseModel):
@@ -31,24 +85,45 @@ class CoordinationMode(StrEnum):
     FRONTIER_REVIEW = "frontier_review"
 
 
+class OHLCVBar(Frozen):
+    """A completed market bar and the time it became available for decisions."""
+
+    symbol: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    timestamp: _UtcTimestamp  # bar close time
+    knowable_at: _UtcTimestamp
+    open: FiniteFloat = Field(gt=0.0)
+    high: FiniteFloat = Field(gt=0.0)
+    low: FiniteFloat = Field(gt=0.0)
+    close: FiniteFloat = Field(gt=0.0)
+    volume: FiniteFloat = Field(ge=0.0)
+
+    @model_validator(mode="after")
+    def _validate_bar(self) -> OHLCVBar:
+        if not self.low <= min(self.open, self.close) <= max(self.open, self.close) <= self.high:
+            raise ValueError("open and close must be between low and high")
+        if self.knowable_at < self.timestamp:
+            raise ValueError("knowable_at must be at or after the bar close")
+        return self
+
+
 class RegimeState(Frozen):
-    timestamp: datetime
-    regime_probs: tuple[float, float, float]  # low_vol, transitional, high_vol
+    timestamp: _UtcTimestamp
+    regime_probs: tuple[_Probability, _Probability, _Probability]  # low_vol, transitional, high_vol
     shock_flag: bool
     shock_magnitude: float = Field(ge=0.0)
 
     @model_validator(mode="after")
     def _probs_sum_to_one(self) -> RegimeState:
-        if abs(sum(self.regime_probs) - 1.0) > 1e-6 or min(self.regime_probs) < 0:
-            raise ValueError("regime_probs must be non-negative and sum to 1")
+        if abs(sum(self.regime_probs) - 1.0) > 1e-6:
+            raise ValueError("regime_probs must sum to 1")
         return self
 
 
 class ModelPrediction(Frozen):
     source: str
-    timestamp: datetime
+    timestamp: _UtcTimestamp
     direction: Direction
-    confidence: float = Field(ge=0.0, le=1.0)
+    confidence: _Probability
     features_used: tuple[str, ...]
     abstain: bool = False
 
@@ -56,8 +131,8 @@ class ModelPrediction(Frozen):
 class RoutingAction(Frozen):
     regime_state_ref: str
     coordination_mode: CoordinationMode
-    signal_weights: dict[str, float]
-    threshold_adjustments: dict[str, float]
+    signal_weights: _RoutingValues
+    threshold_adjustments: _RoutingValues
     policy_version: str
 
 
@@ -71,7 +146,7 @@ class KnowledgeRef(Frozen):
 class VerifierResult(Frozen):
     prediction_ref: str
     grounded: bool
-    confidence: float = Field(ge=0.0, le=1.0)
+    confidence: _Probability
 
 
 class RiskDecision(Frozen):
@@ -93,6 +168,6 @@ class ComplianceDecision(Frozen):
 class LedgerEntry(Frozen):
     decision_hash: str
     inputs_hash: str
-    timestamp: datetime
+    timestamp: _UtcTimestamp
     rationale: str
     outcome: str | None = None  # nullable until resolved
