@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 MODE = "DEMO"
 
@@ -10,7 +11,30 @@ MODE = "DEMO"
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="amlis", description="AMLIS decision-support CLI (DEMO mode only)")
     parser.add_argument("--version", action="store_true", help="print version and mode")
+    commands = parser.add_subparsers(dest="command")
+    reports = commands.add_parser("report").add_subparsers(dest="report", required=True)
+    quant = reports.add_parser("quant", help="run the frozen SPY quant benchmark")
+    quant.add_argument("--bars", type=Path, help="360 daily SPY closes in OHLCVBar CSV format")
+    quant.add_argument("--registry", type=Path, default=Path("artifacts/quant"))
+    quant.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     args = parser.parse_args(argv)
+    if args.command == "report":
+        from apps.cli.quant import benchmark, read_bars, synthetic_bars
+        from libs.common.model_registry import ModelRegistry
+
+        try:
+            bars = read_bars(args.bars) if args.bars else synthetic_bars()
+            print(
+                benchmark(
+                    bars,
+                    ModelRegistry(args.registry),
+                    args.device,
+                    str(args.bars) if args.bars else "synthetic seed 17",
+                )
+            )
+        except (ValueError, OSError, ImportError) as error:
+            parser.exit(2, f"quant benchmark: {error}\n")
+        return 0
     if args.version:
         print(f"amlis 0.1.0 [{MODE}]")
         return 0

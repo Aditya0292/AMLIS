@@ -30,7 +30,10 @@ class ModelRegistry:
                 out.flush()
                 os.fsync(out.fileno())
             try:
-                os.link(temp, self.directory / digest)
+                if os.name == "nt":
+                    os.rename(temp, self.directory / digest)
+                else:
+                    os.link(temp, self.directory / digest)
             except FileExistsError:
                 self.read(digest)
         finally:
