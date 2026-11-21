@@ -18,6 +18,9 @@ amlis = "apps.cli.main:main"
 [tool.setuptools.packages.find]
 include = ["apps*", "services*", "libs*"]
 
+[tool.setuptools.package-data]
+"libs.config" = ["defaults/*.yaml"]
+
 [tool.ruff]
 line-length = 110
 target-version = "py311"
