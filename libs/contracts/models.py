@@ -243,4 +243,4 @@ class LLMCallRecord(Frozen):
     cost_microusd: int = Field(ge=0)
     elapsed_ms: int = Field(ge=0)
     price_version: str
-    status: Literal["started", "valid", "invalid", "unavailable", "over_limit", "denied"]
+    status: Literal["started", "valid", "cached", "invalid", "unavailable", "over_limit", "denied"]

@@ -1,5 +1,7 @@
 """Resolve approved local knowledge by identity, hash and availability."""
 
+import re
+from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -17,6 +19,51 @@ class BundleHeader(BaseModel):
     type: str
     version: str
     links: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CatalogEntry:
+    ref: KnowledgeRef
+    sha256: str
+    knowable_at: datetime
+    keywords: tuple[str, ...]
+
+
+def retrieve(
+    root: Path,
+    catalog: tuple[CatalogEntry, ...],
+    query: str,
+    cutoff: datetime,
+    *,
+    limit: int = 3,
+) -> tuple[tuple[KnowledgeRef, str], ...]:
+    """Select the latest visible vintage per ID before keyword ranking and file reads."""
+    if cutoff.utcoffset() is None or not 1 <= limit <= 16:
+        raise ValueError("Expected an aware cutoff and a retrieval limit in [1, 16]")
+    latest: dict[str, CatalogEntry] = {}
+    for entry in catalog:
+        if entry.knowable_at.utcoffset() is None:
+            raise ValueError("Catalog availability requires a timezone")
+        if entry.knowable_at > cutoff:
+            continue
+        previous = latest.get(entry.ref.bundle_id)
+        if previous and previous.knowable_at == entry.knowable_at and previous != entry:
+            raise ValueError("Conflicting catalog vintage")
+        if previous is None or entry.knowable_at > previous.knowable_at:
+            latest[entry.ref.bundle_id] = entry
+    terms = set(re.findall(r"\w+", query.casefold()))
+    ranked = sorted(
+        (
+            (len(terms.intersection(k.casefold() for k in entry.keywords)), key, entry)
+            for key, entry in latest.items()
+        ),
+        key=lambda candidate: (-candidate[0], candidate[1]),
+    )
+    return tuple(
+        (entry.ref, resolve_bundle(root, entry.ref, entry.sha256, entry.knowable_at, cutoff))
+        for score, _, entry in ranked[:limit]
+        if score
+    )
 
 
 def resolve_bundle(root: Path, ref: KnowledgeRef, digest: str, available: datetime, cutoff: datetime) -> str:

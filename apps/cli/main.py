@@ -17,7 +17,22 @@ def main(argv: list[str] | None = None) -> int:
     quant.add_argument("--bars", type=Path, help="360 daily SPY closes in OHLCVBar CSV format")
     quant.add_argument("--registry", type=Path, default=Path("artifacts/quant"))
     quant.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    research = reports.add_parser("research", help="run the local mock research benchmark")
+    research.add_argument("--arm", choices=("all", "single", "vote", "debate"), default="all")
+    research.add_argument("--audit", type=Path, default=Path("artifacts/research.db"))
+    research.add_argument("--disable-research", action="store_true", help="exercise the research kill switch")
     args = parser.parse_args(argv)
+    if args.command == "report" and args.report == "research":
+        from sqlite3 import Error as DatabaseError
+
+        from apps.cli.research import research_benchmark
+
+        try:
+            args.audit.parent.mkdir(parents=True, exist_ok=True)
+            print(research_benchmark(args.arm, args.audit, enabled=not args.disable_research))
+        except (ValueError, OSError, ImportError, DatabaseError) as error:
+            parser.exit(2, f"research benchmark: {error}\n")
+        return 0
     if args.command == "report":
         from apps.cli.quant import benchmark, read_bars, synthetic_bars
         from libs.common.model_registry import ModelRegistry

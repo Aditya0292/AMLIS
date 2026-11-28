@@ -7,6 +7,7 @@ limits:
   run: 4000000
   price_version: synthetic-microusd-v1
   max_output: 128
+  retry_attempts: 1
 prompts:
   technical: Assess the technical signal using only supplied evidence.
   fundamental: Assess fundamental evidence and state any gaps.

@@ -79,3 +79,28 @@ def test_invalid_completion_abstains_and_is_charged(text: str, output: int, stat
     )
     assert records[-1].status == status
     assert records[-1].cost_microusd == 2 + 3 * output
+
+
+def test_transient_retry_is_metered_and_cache_is_scoped_to_model() -> None:
+    class Once(MockProvider):
+        remaining = 1
+
+        def complete(self, prompt: str, max_output: int) -> Completion:
+            if self.remaining:
+                self.remaining -= 1
+                raise OSError("transient")
+            return super().complete(prompt, max_output)
+
+    records = []
+    meter = Meter(Limits(1, 1, 5000, 5000, 5000, "fixture", 64, retry_attempts=1), records.append)
+    t = datetime(2026, 1, 1, tzinfo=UTC)
+    provider = Once()
+    report = meter.call(provider, "analyst", "review", (), t)
+    assert report is not None
+    assert [r.status for r in records] == ["started", "unavailable", "started", "valid"]
+    assert records[0].call_id != records[2].call_id
+    billed = meter.spent
+    assert meter.call(provider, "analyst", "review", (), t) == report
+    assert records[-1].status == "cached" and meter.spent == billed
+    assert meter.call(MockProvider("new-version"), "analyst", "review", (), t) == report
+    assert records[-1].status == "valid" and meter.spent > billed
