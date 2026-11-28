@@ -23,15 +23,18 @@ def main(argv: list[str] | None = None) -> int:
     research.add_argument("--disable-research", action="store_true", help="exercise the research kill switch")
     routing = reports.add_parser("routing", help="evaluate bounded offline routing policies")
     routing.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
-    routing.add_argument("--registry", type=Path, default=Path("artifacts/routing"))
+    routing.add_argument("--registry", type=Path, help="durable registry directory on a local filesystem")
     args = parser.parse_args(argv)
     if args.command == "report" and args.report == "routing":
         from sqlite3 import Error as DatabaseError
+        from tempfile import mkdtemp
 
         from apps.cli.routing import routing_benchmark
 
         try:
-            print(routing_benchmark(args.registry, args.device))
+            registry = args.registry if args.registry is not None else Path(mkdtemp(prefix="amlis-routing-"))
+            print(f"Routing artifacts {registry.resolve()}", flush=True)
+            print(routing_benchmark(registry, args.device))
         except (ValueError, OSError, ImportError, DatabaseError) as error:
             parser.exit(2, f"routing benchmark: {error}\n")
         return 0
