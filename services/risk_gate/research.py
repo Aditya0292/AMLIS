@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from libs.contracts import RiskDecision
+from libs.contracts import CoordinationMode, RiskDecision
 
 
 def authorize_research(symbol: str, decision: datetime, *, enabled: bool) -> RiskDecision:
@@ -22,3 +22,8 @@ def authorize_research(symbol: str, decision: datetime, *, enabled: bool) -> Ris
         reason=reason,
         limits_checked=("kill_switch", "time", "instrument", "offline_only"),
     )
+
+
+def research_mode_bounds() -> tuple[CoordinationMode, ...]:
+    """Read-only routing modes for the offline paper fixture."""
+    return (CoordinationMode.QUANT_ONLY, CoordinationMode.QUANT_PLUS_ONE_LLM, CoordinationMode.FULL_DEBATE)
