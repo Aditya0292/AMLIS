@@ -36,3 +36,6 @@ def trace(role: str, evidence: tuple[ResearchEvidence, ...], report: AnalystRepo
         observed=tuple(item.evidence_id for item in evidence),
         cited=report.citations if report else (),
     )
+
+
+EVENT_ANALYSTS = ("news", "calendar", "shock", "cross_asset")
