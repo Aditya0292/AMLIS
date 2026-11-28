@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import pairwise
 from math import exp, isfinite, log, sqrt
 from statistics import fmean
 from typing import Literal
@@ -27,7 +28,7 @@ def visible(
     result = tuple(row for row in history if row.knowable_at <= cutoff)
     if any(not isfinite(row.value) or abs(row.value) > 10 for row in result):
         raise ValueError("Expected finite log returns within the supported range")
-    if any(left.knowable_at >= right.knowable_at for left, right in zip(result, result[1:])):
+    if any(left.knowable_at >= right.knowable_at for left, right in pairwise(result)):
         raise ValueError("Expected unique, increasing observation times")
     return result
 
