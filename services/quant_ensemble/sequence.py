@@ -1,7 +1,10 @@
 """Temporal convolution over the last eight observed daily log returns, in percent."""
 
 from importlib import import_module
-from math import fsum, tanh
+from math import fsum, isfinite, tanh
+from typing import Self
+
+from pydantic import model_validator
 
 from services.quant_ensemble.trees import Artifact, sigmoid
 
@@ -12,9 +15,15 @@ class TemporalModel(Artifact):
     weights: tuple[float, ...]
     intercept: float
 
+    @model_validator(mode="after")
+    def validate_dimensions(self) -> Self:
+        if len(self.kernels) != 4 or len(self.biases) != 4 or len(self.weights) != 24:
+            raise ValueError("Expected four filters and a 24-weight output layer")
+        return self
+
     def probability(self, history: tuple[float, ...]) -> float:
-        if len(history) != 8:
-            raise ValueError("Expected eight trailing returns")
+        if len(history) != 8 or not all(isfinite(value) for value in history):
+            raise ValueError("Expected eight finite trailing returns")
         hidden = [
             tanh(bias + fsum(k * r for k, r in zip(kernel, history[i : i + 3], strict=True)))
             for kernel, bias in zip(self.kernels, self.biases, strict=True)
@@ -24,6 +33,10 @@ class TemporalModel(Artifact):
 
 
 def fit_temporal(history: list[tuple[float, ...]], labels: list[int], device: str) -> TemporalModel:
+    if len(history) != len(labels) or set(labels) != {0, 1}:
+        raise ValueError("Temporal training requires aligned examples from both classes")
+    if any(len(row) != 8 or not all(isfinite(value) for value in row) for row in history):
+        raise ValueError("Expected eight finite trailing returns per example")
     torch = import_module("torch")
     if device not in ("cpu", "cuda") or (device == "cuda" and not torch.cuda.is_available()):
         raise ValueError(f"Requested training device unavailable: {device}")
