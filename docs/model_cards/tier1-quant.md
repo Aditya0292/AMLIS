@@ -19,3 +19,9 @@
 [REPO] On the evaluation window and costs above, the stack stayed long for all 85 decisions. Brier score was 0.2598 and ten-bin expected calibration error was 0.1075. The temporal CNN Brier score was 0.2694. The fixture establishes repeatable execution and exposes this constant-position outcome. Empirical performance on a permitted real feed remains unknown.
 
 [REPO] CPU artifact SHA-256: `49d7a3770062fa2e9af648b1171a40d6d7f5f218dd215fb387078d47169e0698`. The default registry location is the ignored `artifacts/quant/` directory. The report reloads the checksummed JSON artifact for held-out inference. Replacing every held-out price in a second CPU run preserved the trained artifact hash.
+
+## CUDA verification
+
+[REPO] Two fresh Windows CLI processes trained and evaluated the temporal model on an NVIDIA RTX 4050 Laptop GPU with PyTorch `2.11.0+cu128` and scikit-learn `1.8.0`. Both used `OMP_NUM_THREADS=1` and `CUBLAS_WORKSPACE_CONFIG=:4096:8`. The complete reports and CUDA artifact SHA-256 matched across the two runs. All displayed returns, drawdowns, exposures and calibration metrics matched the CPU table above for the same synthetic fixture, execution window, out-of-sample boundary and fee assumptions.
+
+[REPO] CUDA artifact SHA-256 is `ad5d311bfa9e4120b1b51106f12a7b324077b746765e47dff0dccbcd15e92863`. The Windows Python 3.12 CUDA wheel was checked against the [official wheel hash](https://download-r2.pytorch.org/whl/cu128/torch-2.11.0%2Bcu128-cp312-cp312-win_amd64.whl#sha256=7c78215c3af4f62e63f2b2e360f1722fc719b0853c7ac22666483d9810613a4c) before installation.
