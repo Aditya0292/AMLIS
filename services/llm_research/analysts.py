@@ -39,3 +39,4 @@ def trace(role: str, evidence: tuple[ResearchEvidence, ...], report: AnalystRepo
 
 
 EVENT_ANALYSTS = ("news", "calendar", "shock", "cross_asset")
+ISSUER_ANALYSTS = ("sentiment", "company_news")
