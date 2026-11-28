@@ -37,7 +37,7 @@ def paired_interval(deltas: tuple[float, ...]) -> tuple[float, float]:
     size = len(deltas)
     means = []
     for _ in range(2000):
-        sample = []
+        sample: list[float] = []
         while len(sample) < size:
             start = rng.randrange(size)
             sample.extend(deltas[(start + i) % size] for i in range(5))
