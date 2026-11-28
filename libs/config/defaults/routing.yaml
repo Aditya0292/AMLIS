@@ -1,0 +1,4 @@
+fee_bps: 5.0
+downside_weight: 1.0
+differential_weight: 0.5
+research_notional: 10000.0

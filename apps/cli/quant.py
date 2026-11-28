@@ -44,9 +44,9 @@ class Row:
     exit: float
 
 
-def synthetic_bars() -> tuple[OHLCVBar, ...]:
-    rng = Random(17)
-    ts = datetime(2024, 1, 2, 21, tzinfo=UTC)
+def synthetic_bars(seed: int = 17, start: datetime | None = None) -> tuple[OHLCVBar, ...]:
+    rng = Random(seed)
+    ts = start if start is not None else datetime(2024, 1, 2, 21, tzinfo=UTC)
     bars: list[OHLCVBar] = []
     price = 100.0
     while len(bars) < 360:
