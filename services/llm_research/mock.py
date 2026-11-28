@@ -25,6 +25,16 @@ class MockProvider:
                 stance = "bull"
             if signal == "signal=negative" or role == "bear":
                 stance = "bear"
+        if role == "facilitator":
+            votes = [item for item in inputs if item["source"] == "debate"]
+            bulls = [item for item in votes if item["text"] == "stance=bull"]
+            bears = [item for item in votes if item["text"] == "stance=bear"]
+            if len(bulls) > len(votes) / 2 and len(votes) == 3:
+                stance, citations = "bull", [item["evidence_id"] for item in bulls]
+            elif len(bears) > len(votes) / 2 and len(votes) == 3:
+                stance, citations = "bear", [item["evidence_id"] for item in bears]
+            else:
+                stance, citations = "neutral", []
         text = json.dumps(
             {"role": role, "stance": stance, "rationale": "Offline fixture analysis", "citations": citations}
         )
