@@ -22,6 +22,7 @@ include = ["apps*", "services*", "libs*"]
 
 [tool.setuptools.package-data]
 "libs.config" = ["defaults/*.yaml"]
+"services.compliance_gate" = ["rules/*.md"]
 
 [tool.ruff]
 line-length = 110
