@@ -12,6 +12,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="amlis", description="AMLIS decision-support CLI (DEMO mode only)")
     parser.add_argument("--version", action="store_true", help="print version and mode")
     commands = parser.add_subparsers(dest="command")
+    paper = commands.add_parser("paper").add_subparsers(dest="paper", required=True)
+    trial = paper.add_parser("demo", help="submit a synthetic SPY paper order")
+    trial.add_argument("--db", type=Path, required=True)
+    trial.add_argument("--id", required=True)
+    trial.add_argument("--mode", choices=("DEMO", "LIVE"), default="DEMO")
+    from libs.contracts import CoordinationMode
+
+    route = paper.add_parser("route", help="select a static offline research mode")
+    route.add_argument("--coordination", choices=tuple(CoordinationMode), required=True)
+    for command in ("halt", "resume"):
+        control = paper.add_parser(command, help=f"{command} the persistent paper account")
+        control.add_argument("--db", type=Path, required=True)
     ledger = commands.add_parser("ledger").add_subparsers(dest="ledger", required=True)
     verify = ledger.add_parser("verify", help="verify a SQLite audit chain without writing")
     verify.add_argument("path", type=Path)
@@ -29,6 +41,27 @@ def main(argv: list[str] | None = None) -> int:
     routing.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     routing.add_argument("--registry", type=Path, help="durable registry directory on a local filesystem")
     args = parser.parse_args(argv)
+    if args.command == "paper":
+        from datetime import UTC, datetime
+        from sqlite3 import Error as DatabaseError
+
+        from apps.cli.paper import demo, demo_route, open_desk
+
+        try:
+            if args.paper == "route":
+                print(demo_route(CoordinationMode(args.coordination)).model_dump_json())
+                return 0
+            if args.paper == "demo":
+                outcome = demo(args.db, args.id, args.mode)
+                print(outcome.model_dump_json())
+                return 0 if outcome.fill_id is not None else 2
+            if not args.db.is_file():
+                raise ValueError("Paper account database does not exist")
+            desk = open_desk(args.db, lambda: datetime.now(UTC))
+            print(f"Paper account {args.paper}, audit head {desk.set_halt(args.paper == 'halt')}")
+        except (OSError, ValueError, DatabaseError) as error:
+            parser.exit(2, f"paper: {error}\n")
+        return 0
     if args.command == "ledger":
         from sqlite3 import Error as DatabaseError
 

@@ -43,7 +43,7 @@ addopts = "-ra"
 
 [tool.importlinter]
 root_packages = ["apps", "services", "libs"]
-include_external_packages = false
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "Services are independent (talk through libs.contracts only)"
@@ -79,3 +79,11 @@ name = "services never import apps"
 type = "forbidden"
 source_modules = ["services"]
 forbidden_modules = ["apps"]
+
+
+[[tool.importlinter.contracts]]
+name = "Paper approval gates cannot import networking or model clients directly"
+type = "forbidden"
+source_modules = ["services.risk_gate", "services.compliance_gate"]
+forbidden_modules = ["socket", "http", "urllib", "requests", "httpx", "openai", "anthropic", "langgraph", "langchain"]
+allow_indirect_imports = true

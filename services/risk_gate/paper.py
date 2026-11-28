@@ -40,7 +40,10 @@ def assess_order(
     notional = quote.price_cents * order.quantity
     equity = portfolio.cash_cents + portfolio.quantity * quote.price_cents
     peak = max(equity, portfolio.high_water_cents)
-    expires = order.decided_at + timedelta(seconds=limits.approval_seconds)
+    expires = min(
+        order.decided_at + timedelta(seconds=limits.approval_seconds),
+        quote.event_time + timedelta(seconds=limits.quote_age_seconds),
+    )
     reason: str | None = None
     if order.mode != "DEMO":
         reason = "LIVE execution is blocked"
