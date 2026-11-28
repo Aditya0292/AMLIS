@@ -35,7 +35,8 @@ def compile_research(
     compiled = graph.compile()
 
     def invoke(state: GraphState) -> GraphState:
-        result = compiled.invoke(state, {"callbacks": [], "recursion_limit": len(stages) + 2})
+        with import_module("langsmith").tracing_context(enabled=False):
+            result = compiled.invoke(state, {"callbacks": [], "recursion_limit": len(stages) + 2})
         return {"history": tuple(result["history"])}
 
     return invoke
