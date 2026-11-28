@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACT_VERSION = "0.5.0"
+CONTRACT_VERSION = "0.6.0"
 
 
 def _normalize_utc(timestamp: datetime) -> datetime:
@@ -216,3 +216,31 @@ class PublishedIndicator(Frozen):
         if self.kind == "sentiment_score" and abs(self.value) > 1:
             raise ValueError("Sentiment outside [-1,1]")
         return self
+
+
+class ResearchEvidence(Frozen):
+    evidence_id: str = Field(min_length=1, max_length=128)
+    source: str = Field(min_length=1, max_length=256)
+    knowable_at: _UtcTimestamp
+    text: str = Field(min_length=1, max_length=2048)
+
+
+class AnalystReport(Frozen):
+    role: str = Field(min_length=1, max_length=64)
+    stance: Literal["bull", "bear", "neutral"]
+    rationale: str = Field(min_length=1, max_length=1024)
+    citations: tuple[str, ...] = Field(max_length=16)
+
+
+class LLMCallRecord(Frozen):
+    call_id: str
+    timestamp: _UtcTimestamp
+    provider: str
+    model: str
+    prompt_hash: str
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    cost_microusd: int = Field(ge=0)
+    elapsed_ms: int = Field(ge=0)
+    price_version: str
+    status: Literal["started", "valid", "invalid", "unavailable", "over_limit", "denied"]
