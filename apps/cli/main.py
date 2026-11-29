@@ -29,6 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("path", type=Path)
     verify.add_argument("--expected-head")
     reports = commands.add_parser("report").add_subparsers(dest="report", required=True)
+    reports.add_parser("assurance", help="compare offline abstention and forced calls")
     quant = reports.add_parser("quant", help="run the frozen SPY quant benchmark")
     quant.add_argument("--bars", type=Path, help="360 daily SPY closes in OHLCVBar CSV format")
     quant.add_argument("--registry", type=Path, default=Path("artifacts/quant"))
@@ -71,6 +72,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Verified audit head {verify_existing(args.path, args.expected_head)}")
         except (OSError, ValueError, DatabaseError) as error:
             parser.exit(2, f"ledger verify: {error}\n")
+        return 0
+    if args.command == "report" and args.report == "assurance":
+        from apps.cli.assurance_report import main as show_assurance
+
+        show_assurance()
         return 0
     if args.command == "report" and args.report == "routing":
         from sqlite3 import Error as DatabaseError
