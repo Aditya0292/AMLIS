@@ -38,6 +38,18 @@ def main(argv: list[str] | None = None) -> int:
     dataset.add_argument("--test-start", required=True)
     dataset.add_argument("--embargo-seconds", type=int, required=True)
     dataset.add_argument("--output", type=Path, required=True)
+    train = system1.add_parser("train", help="fine-tune a verified local System 1 checkpoint on CUDA")
+    train.add_argument("dataset", type=Path)
+    train.add_argument("--dataset-sha256", required=True)
+    train.add_argument("--base", type=Path, required=True)
+    train.add_argument("--run-dir", type=Path, required=True)
+    train.add_argument(
+        "--task",
+        choices=("router_escalation", "event_severity", "verifier_grounding", "compliance_check"),
+        required=True,
+    )
+    train.add_argument("--seed", type=int, required=True)
+    train.add_argument("--epochs", type=int, default=4)
     reports = commands.add_parser("report").add_subparsers(dest="report", required=True)
     reports.add_parser("assurance", help="compare offline abstention and forced calls")
     quant = reports.add_parser("quant", help="run the frozen SPY quant benchmark")
@@ -82,6 +94,24 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Verified audit head {verify_existing(args.path, args.expected_head)}")
         except (OSError, ValueError, DatabaseError) as error:
             parser.exit(2, f"ledger verify: {error}\n")
+        return 0
+    if args.command == "system1" and args.system1 == "train":
+        from libs.common.pit import LookAheadError
+        from services.system1.training import run_training
+
+        try:
+            digest = run_training(
+                args.dataset,
+                args.dataset_sha256,
+                args.base,
+                args.run_dir,
+                args.task,
+                seed=args.seed,
+                epochs=args.epochs,
+            )
+            print(f"System 1 run manifest SHA-256 {digest}")
+        except (OSError, ValueError, LookAheadError) as error:
+            parser.exit(2, f"system1 train: {error}\n")
         return 0
     if args.command == "system1":
         from sqlite3 import Error as DatabaseError
