@@ -60,7 +60,8 @@ def main() -> None:
     for name, positions in (("forced", forced), ("abstain", active)):
         result = score_positions(prices, positions, FEE)
         print(
-            f"{name} net {result.net_return:.2%}; drawdown {result.max_drawdown:.2%}; exposure {result.exposure:.2%}"
+            f"{name} net {result.net_return:.2%} | "
+            f"drawdown {result.max_drawdown:.2%} | exposure {result.exposure:.2%}"
         )
     brier, ece = calibration_metrics(output, labels)
     print(f"Abstentions {abstentions}/{len(labels)} | missed positive long intervals {missed_wins}")
