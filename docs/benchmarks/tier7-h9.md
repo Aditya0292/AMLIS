@@ -19,6 +19,8 @@
 
 [REPO] For the grounding seed-17 checkpoint, synchronous CPU loopback HTTP latency on the same test window was 265.7 ms p50 and 276.9 ms p95 and p99 across 16 serial requests. The JSON records each timed request, per-run class results, calibration diagnostics and in-process latency. No vendor cost or latency is inferred from these measurements. [Raw numeric evidence](tier7-h9-measurements.json)
 
+[REPO] On the same offline March 3–10 holdout, four concurrent clients produced 1,124.1 ms p95 over 16 requests. The single-process HTTP implementation serializes inference. The model-loaded process working set was 2.18 GiB with a 2.96 GiB peak during load. Grounding stayed correct on all 16 seeded typos and instruction overrides. It returned eight correct answers and only one abstention after the evidence trace was truncated. Full-width digits produced 14 correct predictions and two abstentions. These failure cases support keeping the learned head outside the gating path. [Raw robustness and concurrency measurements](tier7-grounding-robustness.json)
+
 ## Reproduce
 
 [REPO] The dataset builder, training CLI and local serving procedure are in the [System 1 guide](../guides/system1-training.md). On a checkout with the existing quant extra, run:

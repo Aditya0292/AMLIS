@@ -1,0 +1,58 @@
+{
+  "manifest_sha256": "6eb992d7634491e8a502c822946bf5d4b413c6b3824df873ffb5bb5b50c0eb0b",
+  "cpu_threads": 2,
+  "client_concurrency": 4,
+  "working_set_bytes": 2340159488,
+  "peak_working_set_bytes": 3182747648,
+  "raw_concurrent_latency_ms": [
+    289.3015000154264,
+    562.0638999971561,
+    839.8874000413343,
+    1112.4002000433393,
+    1100.2792000072077,
+    1119.8998999898322,
+    1114.6042999462225,
+    1115.042600024026,
+    1124.0574999828823,
+    1122.8002000134438,
+    1114.1509999870323,
+    1106.084799976088,
+    1101.9345000386238,
+    1078.285199997481,
+    1087.847899994813,
+    1096.6774999978952
+  ],
+  "concurrent_latency": {
+    "p50_ms": 1101.9345000386238,
+    "p95_ms": 1124.0574999828823,
+    "p99_ms": 1124.0574999828823
+  },
+  "concurrent_correct": 16,
+  "robustness": {
+    "typo": {
+      "correct": 16,
+      "abstained": 0,
+      "total": 16
+    },
+    "unicode_width": {
+      "correct": 14,
+      "abstained": 2,
+      "total": 16
+    },
+    "truncated": {
+      "correct": 8,
+      "abstained": 1,
+      "total": 16
+    },
+    "instruction_override": {
+      "correct": 16,
+      "abstained": 0,
+      "total": 16
+    },
+    "blank": {
+      "correct": 0,
+      "abstained": 16,
+      "total": 16
+    }
+  }
+}
