@@ -1,10 +1,12 @@
 """Checksum-pinned, advisory-only System 1 predictions."""
 
+import shutil
 from collections.abc import Callable
 from hashlib import sha256
 from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 from pydantic import Field
@@ -105,7 +107,12 @@ def load_advisory(run_dir: Path, expected_digest: str, device: Literal["cpu", "c
     if version("laya") != LAYA_VERSION or manifest.runtime.get("laya") != LAYA_VERSION:
         raise ValueError(f"System 1 serving requires Laya {LAYA_VERSION}")
     laya = import_module("laya")
-    model = laya.load(str(checkpoint.resolve()), device=device)
+    with TemporaryDirectory(prefix="amlis-s1-serve-") as directory:
+        staged = Path(directory) / "checkpoint"
+        shutil.copytree(checkpoint, staged, symlinks=True)
+        if _checkpoint_hashes(staged) != manifest.checkpoint_sha256:
+            raise ValueError("Staged System 1 checkpoint does not match the manifest")
+        model = laya.load(str(staged), device=device)
     question = {manifest.task: question_for(manifest.task)}
 
     def infer(state: str) -> object:
