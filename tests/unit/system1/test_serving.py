@@ -47,6 +47,10 @@ def test_loopback_returns_advice_or_abstains() -> None:
                 "model_unavailable",
             ]
             assert all(item["label"] is None for item in results[1:])
+            client.request("GET", "/health")
+            reply = client.getresponse()
+            assert reply.status == 503
+            assert json.loads(reply.read())["status"] == "unavailable"
         finally:
             client.close()
             server.shutdown()

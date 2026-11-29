@@ -61,6 +61,7 @@ class ModelAdvisory:
         self.digest = digest
         self.dataset_digest = dataset_digest
         self._infer = infer
+        self.ready = True
 
     def predict(self, request: AdvisoryRequest) -> AdvisoryResult:
         if not request.state.strip() or "\x00" in request.state:
@@ -81,6 +82,7 @@ class ModelAdvisory:
             (label, answer.probabilities[key]) for label, key in zip(labels, keys, strict=True)
         )
         best, probability = max(probabilities, key=lambda item: item[1])
+        self.ready = True
         eligible = probability >= _MINIMUM_PROBABILITY
         return AdvisoryResult(
             task=self.task,
@@ -91,6 +93,8 @@ class ModelAdvisory:
         )
 
     def _abstain(self, reason: Literal["invalid_input", "model_unavailable"]) -> AdvisoryResult:
+        if reason == "model_unavailable":
+            self.ready = False
         return AdvisoryResult(
             task=self.task, version=self.digest, label=None, probabilities=(), reason=reason
         )

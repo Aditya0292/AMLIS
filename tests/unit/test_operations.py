@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -39,13 +40,27 @@ def test_charges_come_from_terminal_events_without_losing_outstanding_calls(tmp_
         price_version="example",
         status="started",
     )
+    first = ledger.append(
+        json.dumps(
+            {"kind": "research_authorization", "decision": record.timestamp.isoformat(), "arm": "vote"}
+        )
+    )
     ledger.append(record.model_dump_json())
     ledger.append(record.model_copy(update={"status": "valid", "cost_microusd": 700}).model_dump_json())
+    ledger.append('{"kind":"position"}')
+    second = ledger.append(
+        json.dumps(
+            {"kind": "research_authorization", "decision": record.timestamp.isoformat(), "arm": "debate"}
+        )
+    )
     head = ledger.append(record.model_copy(update={"call_id": "pending"}).model_dump_json())
     status = observe_audit(ledger.path, head)
-    assert status.costs[0].settled_microusd == 700
-    assert status.costs[0].terminal_calls == 1
-    assert status.costs[0].outstanding_calls == 1
+    decisions = {group.decision_ref: group for group in status.costs}
+    assert decisions[first].research_mode == "vote"
+    assert decisions[first].settled_microusd == 700
+    assert decisions[first].terminal_calls == 1
+    assert decisions[second].research_mode == "debate"
+    assert decisions[second].outstanding_calls == 1
 
 
 def test_drift_alerts_respect_settlement_time() -> None:

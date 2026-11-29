@@ -16,8 +16,10 @@ def advisory_server(model: ModelAdvisory, port: int) -> HTTPServer:
             if self.path != "/health":
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
-            body = f'{{"status":"ready","version":"{model.digest}"}}'.encode()
-            self._json(body)
+            state = "ready" if model.ready else "unavailable"
+            code = HTTPStatus.OK if model.ready else HTTPStatus.SERVICE_UNAVAILABLE
+            body = f'{{"status":"{state}","version":"{model.digest}"}}'.encode()
+            self._json(body, code)
 
         def do_POST(self) -> None:
             if self.path != "/advice":
@@ -46,8 +48,8 @@ def advisory_server(model: ModelAdvisory, port: int) -> HTTPServer:
                 return
             self._json(model.predict(request).model_dump_json().encode("utf-8"))
 
-        def _json(self, body: bytes) -> None:
-            self.send_response(HTTPStatus.OK)
+        def _json(self, body: bytes, status: HTTPStatus = HTTPStatus.OK) -> None:
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
