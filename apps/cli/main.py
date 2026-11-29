@@ -50,6 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     train.add_argument("--seed", type=int, required=True)
     train.add_argument("--epochs", type=int, default=4)
+    train.add_argument("--cpu-optimizer", action="store_true", help="offload AdamW state to host memory")
     reports = commands.add_parser("report").add_subparsers(dest="report", required=True)
     reports.add_parser("assurance", help="compare offline abstention and forced calls")
     quant = reports.add_parser("quant", help="run the frozen SPY quant benchmark")
@@ -108,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.task,
                 seed=args.seed,
                 epochs=args.epochs,
+                cpu_optimizer=args.cpu_optimizer,
             )
             print(f"System 1 run manifest SHA-256 {digest}")
         except (OSError, ValueError, LookAheadError) as error:

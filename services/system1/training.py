@@ -24,6 +24,15 @@ _TRAINER_ENTRY = (
     f"assert version('laya') == {LAYA_VERSION!r}; "
     "from laya.train_cli import main; raise SystemExit(main())"
 )
+_OFFLOAD_TRAINER_ENTRY = (
+    "from importlib.metadata import version; "
+    f"assert version('laya') == {LAYA_VERSION!r}; "
+    "import torch; "
+    "from services.system1.optimizer import offload_adamw; "
+    "from laya.train_cli import main; "
+    "torch.optim.AdamW = offload_adamw(torch.optim.AdamW); "
+    "raise SystemExit(main())"
+)
 _REQUIRED_OUTPUTS = {
     "encoder/config.json",
     "model.safetensors",
@@ -59,6 +68,7 @@ def run_training(
     *,
     seed: int,
     epochs: int,
+    cpu_optimizer: bool = False,
 ) -> str:
     if not 0 <= seed < 2**32 or epochs < 1:
         raise ValueError("Training requires an unsigned 32-bit seed and positive epoch count")
@@ -109,7 +119,7 @@ def run_training(
             "-X",
             "utf8",
             "-c",
-            _TRAINER_ENTRY,
+            _OFFLOAD_TRAINER_ENTRY if cpu_optimizer else _TRAINER_ENTRY,
             "--data",
             str(training_file),
             "--eval-data",
@@ -151,6 +161,7 @@ def run_training(
         "base": {"repo": CHECKPOINT_REPO, "revision": CHECKPOINT_REVISION},
         "runtime": {"laya": installed, "torch": torch_version, "python": sys.version.split()[0]},
         "options": options,
+        "optimizer": "adamw-cpu-state" if cpu_optimizer else "adamw-device-state",
         "checkpoint_sha256": files,
         "training_log_sha256": log_digest,
     }

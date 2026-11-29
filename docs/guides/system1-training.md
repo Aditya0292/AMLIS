@@ -4,15 +4,15 @@
 
 [REPO] The adapter requires the dataset SHA-256 printed by `amlis system1 dataset`. It produces separate Laya JSONL inputs for one task's training and validation. Event severity uses ordinal score levels. The remaining tasks use named choices. The adapter excludes test rows, audit metadata and decision group IDs, and rejects a split if any class is absent. Minimum class presence is a preflight check. Experiment sample sizes and real-data coverage are separate release evidence. [Pinned Laya input format](https://github.com/NandhaKishorM/laya/blob/309f865eb2373ffaf1b9e375f30496841492d7b0/docs/finetune.md)
 
-[PROPOSED] Use an isolated optional `laya==0.5.6` environment. Verify the GPU memory budget before launching all seeds. The upstream trainer loads the model in FP32. Full-model optimization with FP32 weights, gradients and two Adam moments has a parameter-state footprint above the local GPU's available memory before activations. This is a sizing estimate. If measured memory confirms the limit, use a larger GPU or validate optimizer offload before comparing runs. [Pinned Laya trainer source](https://github.com/NandhaKishorM/laya/blob/309f865eb2373ffaf1b9e375f30496841492d7b0/laya/train.py)
+[REPO] Use the optional `system1` extra in an isolated environment with a compatible CUDA-enabled PyTorch 2.11.0 wheel. The upstream trainer loads the model in FP32. On a memory-limited GPU, `--cpu-optimizer` runs the same AdamW parameter updates one tensor at a time on the host and keeps Adam's moment tensors there. Forward and backward passes remain on CUDA. Use the recorded optimizer mode when comparing runs. [Pinned Laya trainer source](https://github.com/NandhaKishorM/laya/blob/309f865eb2373ffaf1b9e375f30496841492d7b0/laya/train.py)
 
 [REPO] Run the local CUDA command below in the approved training environment. The run directory must be new. The command keeps training and validation files in temporary storage, invokes the pinned trainer with offline mode set, and writes stdout and stderr to `training.log`. Laya's internal calibration draws only from the training input. The chronological validation input is supplied as its separate evaluation file. The final test split stays outside both.
 
 ```powershell
 amlis system1 train data/system1.json --dataset-sha256 $datasetHash --base artifacts/laya-base `
-  --task verifier_grounding --seed 17 --epochs 1 --run-dir artifacts/grounding-17
+  --task verifier_grounding --seed 17 --epochs 1 --cpu-optimizer --run-dir artifacts/grounding-17
 ```
 
 [REPO] A successful run prints the `manifest.json` SHA-256. The manifest records the checkpoint file hashes, training log hash, dependency versions, hyperparameters and input hashes. An unsuccessful trainer invocation leaves the log and any partial output for diagnosis. A run directory without a manifest is incomplete. Restart using a new run directory.
 
-[UNKNOWN] Actual GPU training compatibility, versioned output weights and logs, and held-out model metrics await an approved training run. Compliance remains an advisory prediction task with no integration into the deterministic gates.
+[REPO] To exercise the local synthetic pipeline, call `apps.cli.system1_fixture.build_fixture` with a new audit path under a local temporary directory and the current Git revision. Write `bundle.canonical_bytes()` to the dataset file and obtain its digest from `bundle.digest()`. The generator uses seeded variations of known teaching templates. Fixture results establish plumbing and provide no real-market or H9 evidence. Compliance remains advisory.
