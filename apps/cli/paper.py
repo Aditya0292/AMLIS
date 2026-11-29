@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
+from tempfile import mkdtemp
 
 import yaml
 
@@ -11,6 +12,7 @@ from libs.contracts import CoordinationMode, RegimeState, RoutingAction
 from libs.contracts.paper import PaperOrder, PaperOutcome, PaperQuote
 from services.compliance_gate.paper import assess_compliance, load_demo_rules
 from services.execution.paper import PaperDesk
+from services.ledger.audit import verify_existing
 from services.risk_gate.paper import Limits, assess_order
 from services.router.static import route_research
 
@@ -59,3 +61,34 @@ def demo(path: Path, request_id: str, mode: str, case: str = "pass") -> PaperOut
     )
     quote = PaperQuote(symbol="SPY", price_cents=10000, event_time=mark, knowable_at=mark)
     return assured_fixture(path, order, quote, case)
+
+
+def full_demo(path: Path | None, mode: CoordinationMode) -> dict[str, object]:
+    ledger = path if path is not None else Path(mkdtemp(prefix="amlis-demo-")) / "paper.db"
+    with ledger.open("xb"):
+        pass
+    routing = demo_route(mode)
+    first = demo(ledger, "demo-first", "DEMO")
+    if first.fill_id is None:
+        raise ValueError("Expected the initial synthetic paper fill")
+    desk = open_desk(ledger, lambda: _FIXTURE_MARK)
+    desk.set_halt(True)
+    stopped = demo(ledger, "demo-stopped", "DEMO")
+    if stopped.fill_id is not None or stopped.reason != "Paper kill switch is active":
+        raise ValueError("Paper halt did not veto the synthetic proposal")
+    desk.set_halt(False)
+    resumed = demo(ledger, "demo-resumed", "DEMO", "reduce")
+    if resumed.fill_id is None:
+        raise ValueError("Paper execution did not resume")
+    live = demo(ledger, "demo-live-veto", "LIVE")
+    if live.fill_id is not None or "LIVE" not in live.reason:
+        raise ValueError("LIVE execution was not vetoed")
+    return {
+        "ledger": str(ledger.resolve()),
+        "audit_head": verify_existing(ledger, live.audit_head),
+        "routing": routing.model_dump(mode="json"),
+        "initial": first.model_dump(mode="json"),
+        "halted": stopped.model_dump(mode="json"),
+        "resumed": resumed.model_dump(mode="json"),
+        "live_veto": live.model_dump(mode="json"),
+    }

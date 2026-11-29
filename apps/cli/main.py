@@ -27,6 +27,11 @@ def main(argv: list[str] | None = None) -> int:
     trial.add_argument("--scenario", choices=("pass", "flag", "reduce", "abstain", "halt"), default="pass")
     from libs.contracts import CoordinationMode
 
+    showcase = commands.add_parser("demo", help="run a complete offline paper desk demonstration")
+    showcase.add_argument("--db", type=Path, help="new paper ledger path")
+    showcase.add_argument(
+        "--coordination", choices=tuple(CoordinationMode), default=CoordinationMode.QUANT_ONLY
+    )
     route = paper.add_parser("route", help="select a static offline research mode")
     route.add_argument("--coordination", choices=tuple(CoordinationMode), required=True)
     for command in ("halt", "resume"):
@@ -85,6 +90,17 @@ def main(argv: list[str] | None = None) -> int:
     routing.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     routing.add_argument("--registry", type=Path, help="durable registry directory on a local filesystem")
     args = parser.parse_args(argv)
+    if args.command == "demo":
+        import json
+        from sqlite3 import Error as DatabaseError
+
+        from apps.cli.paper import full_demo
+
+        try:
+            print(json.dumps(full_demo(args.db, CoordinationMode(args.coordination))))
+            return 0
+        except (OSError, ValueError, DatabaseError) as error:
+            parser.exit(2, f"demo: {error}\n")
     if args.command == "health":
         from apps.cli.operations import health as probe_health
 
