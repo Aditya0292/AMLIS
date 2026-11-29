@@ -28,4 +28,4 @@
 
 ## Release disposition
 
-[REPO] The local checkout demonstrates synthetic paper execution and advisor training, serving and evaluation. Real-point-in-time vendor data, an independently labelled benchmark, a matched LLM comparator, hosted CI and independent release sign-off are outstanding. The original hypothesis freeze and departmental report template are unavailable in the local materials. This report uses the repository's Markdown format and links its figures and underlying evidence.
+[REPO] The local checkout demonstrates synthetic paper execution and advisor training, serving and evaluation. Real point-in-time vendor data, an independently labelled benchmark, a matched LLM comparator, hosted CI and independent release sign-off are outstanding. The supplied v0.4 draft gives the hypothesis definitions. The frozen test protocol and departmental report template remain unverified. [Architecture completion plan](../architecture-completion.md)
