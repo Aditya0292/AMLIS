@@ -51,6 +51,17 @@ def main(argv: list[str] | None = None) -> int:
     train.add_argument("--seed", type=int, required=True)
     train.add_argument("--epochs", type=int, default=4)
     train.add_argument("--cpu-optimizer", action="store_true", help="offload AdamW state to host memory")
+    server = system1.add_parser("serve", help="serve a verified System 1 advisory on loopback")
+    server.add_argument("run_dir", type=Path)
+    server.add_argument("--manifest-sha256", required=True)
+    server.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    server.add_argument("--port", type=int, default=8091)
+    evaluate = system1.add_parser("evaluate", help="evaluate a verified checkpoint on its held-out split")
+    evaluate.add_argument("run_dir", type=Path)
+    evaluate.add_argument("--dataset", type=Path, required=True)
+    evaluate.add_argument("--manifest-sha256", required=True)
+    evaluate.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    evaluate.add_argument("--output", type=Path, required=True)
     reports = commands.add_parser("report").add_subparsers(dest="report", required=True)
     reports.add_parser("assurance", help="compare offline abstention and forced calls")
     quant = reports.add_parser("quant", help="run the frozen SPY quant benchmark")
@@ -95,6 +106,40 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Verified audit head {verify_existing(args.path, args.expected_head)}")
         except (OSError, ValueError, DatabaseError) as error:
             parser.exit(2, f"ledger verify: {error}\n")
+        return 0
+    if args.command == "system1" and args.system1 == "evaluate":
+        import json
+        from time import perf_counter_ns
+
+        from apps.cli.system1_eval import evaluate as evaluate_system1
+        from libs.common.pit import LookAheadError
+        from services.system1.serving import load_advisory
+
+        try:
+            before = perf_counter_ns()
+            model = load_advisory(args.run_dir, args.manifest_sha256, args.device)
+            load_ms = (perf_counter_ns() - before) / 1_000_000
+            evaluation = evaluate_system1(model, args.dataset.read_bytes())
+            evaluation.update(model_load_ms=load_ms, device=args.device)
+            with args.output.open("x", encoding="utf-8") as output:
+                json.dump(evaluation, output, indent=2)
+            print(f"System 1 holdout results written to {args.output}")
+        except (OSError, ValueError, ImportError, RuntimeError, LookAheadError) as error:
+            parser.exit(2, f"system1 evaluate: {error}\n")
+        return 0
+    if args.command == "system1" and args.system1 == "serve":
+        from apps.cli.system1_serve import advisory_server
+        from services.system1.serving import load_advisory
+
+        try:
+            model = load_advisory(args.run_dir, args.manifest_sha256, args.device)
+            with advisory_server(model, args.port) as service:
+                print(f"System 1 ready on http://127.0.0.1:{service.server_port}", flush=True)
+                service.serve_forever()
+        except (OSError, ValueError, ImportError, RuntimeError) as error:
+            parser.exit(2, f"system1 serve: {error}\n")
+        except KeyboardInterrupt:
+            return 0
         return 0
     if args.command == "system1" and args.system1 == "train":
         from libs.common.pit import LookAheadError

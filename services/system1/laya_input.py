@@ -75,11 +75,7 @@ def prepare_training(bundle: bytes, expected_digest: str, task: Task) -> Trainin
     dataset = Dataset.model_validate_json(bundle)
     labels = LABELS[task]
     ordinal = task == "event_severity"
-    question = {
-        "type": "score" if ordinal else "choice",
-        "instructions": QUESTIONS[task],
-        "criteria": list(labels) if ordinal else CHOICE_CRITERIA[task],
-    }
+    question = question_for(task)
     train: list[str] = []
     validation: list[str] = []
     counts: Counter[tuple[str, str]] = Counter()
@@ -106,3 +102,12 @@ def prepare_training(bundle: bytes, expected_digest: str, task: Task) -> Trainin
         train_jsonl=("\n".join(train) + "\n").encode("utf-8"),
         validation_jsonl=("\n".join(validation) + "\n").encode("utf-8"),
     )
+
+
+def question_for(task: Task) -> dict[str, str | list[str] | dict[str, str]]:
+    ordinal = task == "event_severity"
+    return {
+        "type": "score" if ordinal else "choice",
+        "instructions": QUESTIONS[task],
+        "criteria": list(LABELS[task]) if ordinal else CHOICE_CRITERIA[task].copy(),
+    }
