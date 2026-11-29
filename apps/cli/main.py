@@ -29,6 +29,15 @@ def main(argv: list[str] | None = None) -> int:
     verify = ledger.add_parser("verify", help="verify a SQLite audit chain without writing")
     verify.add_argument("path", type=Path)
     verify.add_argument("--expected-head")
+    system1 = commands.add_parser("system1").add_subparsers(dest="system1", required=True)
+    dataset = system1.add_parser("dataset", help="export a point-in-time dataset from a pinned audit ledger")
+    dataset.add_argument("path", type=Path)
+    dataset.add_argument("--expected-head", required=True)
+    dataset.add_argument("--code-version", required=True)
+    dataset.add_argument("--validation-start", required=True)
+    dataset.add_argument("--test-start", required=True)
+    dataset.add_argument("--embargo-seconds", type=int, required=True)
+    dataset.add_argument("--output", type=Path, required=True)
     reports = commands.add_parser("report").add_subparsers(dest="report", required=True)
     reports.add_parser("assurance", help="compare offline abstention and forced calls")
     quant = reports.add_parser("quant", help="run the frozen SPY quant benchmark")
@@ -73,6 +82,38 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Verified audit head {verify_existing(args.path, args.expected_head)}")
         except (OSError, ValueError, DatabaseError) as error:
             parser.exit(2, f"ledger verify: {error}\n")
+        return 0
+    if args.command == "system1":
+        from sqlite3 import Error as DatabaseError
+        from tempfile import NamedTemporaryFile
+
+        from libs.common.pit import LookAheadError
+        from services.system1.dataset import SplitPlan, build_dataset
+
+        try:
+            plan = SplitPlan.model_validate(
+                {
+                    "validation_start": args.validation_start,
+                    "test_start": args.test_start,
+                    "embargo_seconds": args.embargo_seconds,
+                }
+            )
+            result = build_dataset(args.path, args.expected_head, plan, args.code_version)
+            output = args.output.resolve()
+            if output == args.path.resolve() or output.exists():
+                raise ValueError("Dataset output must be a new file")
+            temporary = None
+            try:
+                with NamedTemporaryFile(dir=output.parent, delete=False) as handle:
+                    temporary = Path(handle.name)
+                    handle.write(result.canonical_bytes())
+                output.hardlink_to(temporary)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
+            print(f"Dataset SHA-256 {result.digest()}")
+        except (OSError, ValueError, DatabaseError, LookAheadError) as error:
+            parser.exit(2, f"system1 dataset: {error}\n")
         return 0
     if args.command == "report" and args.report == "assurance":
         from apps.cli.assurance_report import main as show_assurance
