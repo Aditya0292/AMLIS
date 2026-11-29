@@ -17,6 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     trial.add_argument("--db", type=Path, required=True)
     trial.add_argument("--id", required=True)
     trial.add_argument("--mode", choices=("DEMO", "LIVE"), default="DEMO")
+    trial.add_argument("--scenario", choices=("pass", "flag", "reduce", "abstain", "halt"), default="pass")
     from libs.contracts import CoordinationMode
 
     route = paper.add_parser("route", help="select a static offline research mode")
@@ -53,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(demo_route(CoordinationMode(args.coordination)).model_dump_json())
                 return 0
             if args.paper == "demo":
-                outcome = demo(args.db, args.id, args.mode)
+                outcome = demo(args.db, args.id, args.mode, args.scenario)
                 print(outcome.model_dump_json())
                 return 0 if outcome.fill_id is not None else 2
             if not args.db.is_file():

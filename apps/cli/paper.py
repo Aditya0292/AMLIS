@@ -41,7 +41,9 @@ def open_desk(path: Path, clock: Callable[[], datetime]) -> PaperDesk:
     )
 
 
-def demo(path: Path, request_id: str, mode: str) -> PaperOutcome:
+def demo(path: Path, request_id: str, mode: str, case: str = "pass") -> PaperOutcome:
+    from apps.cli.assurance import assured_fixture
+
     mark = _FIXTURE_MARK
     order = PaperOrder.model_validate(
         dict(
@@ -56,4 +58,4 @@ def demo(path: Path, request_id: str, mode: str) -> PaperOutcome:
         )
     )
     quote = PaperQuote(symbol="SPY", price_cents=10000, event_time=mark, knowable_at=mark)
-    return open_desk(path, lambda: mark).submit(order, quote)
+    return assured_fixture(path, order, quote, case)

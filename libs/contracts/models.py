@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACT_VERSION = "0.7.0"
+CONTRACT_VERSION = "0.8.0"
 
 
 def _normalize_utc(timestamp: datetime) -> datetime:

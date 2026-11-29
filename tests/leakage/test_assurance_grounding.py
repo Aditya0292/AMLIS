@@ -24,3 +24,20 @@ def test_seeded_grounding_labels(value: float, case: str) -> None:
     result = verify_claims("fixture", "SPY", T, (claim,), (evidence,))
     assert result.result.grounded == (case == "grounded")
     assert bool(result.reasons) == (case != "grounded")
+
+
+def test_correct_number_from_wrong_date_is_ungrounded() -> None:
+    prior = T - timedelta(days=1)
+    evidence = Evidence("mark", "SPY", "momentum", 0.22, "ratio", prior, prior)
+    claim = NumericClaim("mark", "momentum", 0.22, "ratio")
+    result = verify_claims("fixture", "SPY", T, (claim,), (evidence,))
+    assert not result.result.grounded
+    assert result.reasons == ("timestamp_mismatch",)
+
+
+def test_one_unsupported_claim_blocks_a_partly_grounded_view() -> None:
+    evidence = Evidence("mark", "SPY", "momentum", 0.22, "ratio", T, T)
+    claim = NumericClaim("mark", "momentum", 0.22, "ratio")
+    result = verify_claims("fixture", "SPY", T, (claim, replace(claim, value=0.25)), (evidence,))
+    assert not result.result.grounded
+    assert result.reasons == ("numeric_mismatch",)

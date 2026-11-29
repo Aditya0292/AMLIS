@@ -14,6 +14,7 @@ CALIBRATION_END = 500
 HOLDOUT_START = 510
 HOLDOUT_END = 710
 FEE = 5.0
+MIN_FIXTURE_ENTRIES = 30
 
 
 def mark(index: int) -> datetime:
@@ -57,11 +58,14 @@ def main() -> None:
     print(f"Synthetic SPY | seed 61 | OOS decisions {mark(HOLDOUT_START)} to {mark(HOLDOUT_END - 1)}")
     print(f"Execution {mark(HOLDOUT_START + 1)} to {mark(HOLDOUT_END + 1)}")
     print("Long/cash | 5 bps per side | zero slippage, dividends and cash yield")
-    for name, positions in (("forced", forced), ("abstain", active)):
+    for name, positions in (("forced", forced), ("abstain", active), ("all cash", [False] * len(active))):
         result = score_positions(prices, positions, FEE)
+        entries = sum(long and (i == 0 or not positions[i - 1]) for i, long in enumerate(positions))
         print(
             f"{name} net {result.net_return:.2%} | "
-            f"drawdown {result.max_drawdown:.2%} | exposure {result.exposure:.2%}"
+            f"drawdown {result.max_drawdown:.2%} | exposure {result.exposure:.2%} | "
+            f"entries {entries} (fixture minimum {MIN_FIXTURE_ENTRIES}: "
+            f"{'met' if entries >= MIN_FIXTURE_ENTRIES else 'unmet'})"
         )
     brier, ece = calibration_metrics(output, labels)
     print(f"Abstentions {abstentions}/{len(labels)} | missed positive long intervals {missed_wins}")

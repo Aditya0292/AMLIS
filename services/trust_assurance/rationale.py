@@ -13,6 +13,7 @@ _REASON_LABELS = {
     "wider_spread": "wider spread",
     "volatility_gap": "volatility gap",
     "consensus_reversal": "consensus reversal",
+    "order_direction_or_size": "direction or size conflicts with the proposed order",
 }
 
 
@@ -29,4 +30,4 @@ def rationale(
     )
     explanation = ", ".join(details) if details else "verified evidence and directional interval"
     label = "Abstain" if direction == Direction.FLAT else direction.value.capitalize()
-    return f"{label} | interval {lower:.3f}–{upper:.3f} | {escalation.level} | {explanation}"
+    return f"{label} | interval {lower:.3f} to {upper:.3f} | {escalation.level} | {explanation}"

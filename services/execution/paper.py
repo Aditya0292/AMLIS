@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 
 from libs.common.sqlite_audit import append_audit, initialize_audit, verify_audit
+from libs.contracts import Direction
+from libs.contracts.assurance import AssuranceDecision
 from libs.contracts.paper import (
     PaperComplianceApproval,
     PaperOrder,
@@ -112,13 +114,46 @@ class PaperDesk:
             )
             return verify_audit(db)
 
-    def submit(self, order: PaperOrder, quote: PaperQuote) -> PaperOutcome:
+    @staticmethod
+    def _check_assurance(
+        db: sqlite3.Connection,
+        reference: str,
+        order: PaperOrder,
+        order_hash: str,
+        quote_hash: str,
+    ) -> None:
+        row = db.execute("SELECT payload FROM audit WHERE digest = ?", (reference,)).fetchone()
+        if row is None:
+            raise ValueError("Assurance receipt is missing")
+        entry = json.loads(row[0])
+        if not isinstance(entry, dict) or (
+            entry.get("kind"),
+            entry.get("submission_ref"),
+            entry.get("quote_ref"),
+            entry.get("request_id"),
+        ) != ("paper_assurance", order_hash, quote_hash, order.request_id):
+            raise ValueError("Assurance receipt does not match the submission")
+        decision = AssuranceDecision.model_validate(entry.get("decision"))
+        intended = Direction.LONG if order.side == "buy" else Direction.SHORT
+        if (
+            decision.abstain
+            or decision.direction != intended
+            or (decision.symbol, decision.timestamp, decision.probability_up)
+            != (order.symbol, order.decided_at, order.probability_up)
+        ):
+            raise ValueError("Assurance decision does not permit this submission")
+
+    def submit(
+        self, order: PaperOrder, quote: PaperQuote, *, assurance_ref: str | None = None
+    ) -> PaperOutcome:
         order = PaperOrder.model_validate(order.model_dump())
         quote = PaperQuote.model_validate(quote.model_dump())
         order_ref, quote_ref = content_hash(order), content_hash(quote)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             verify_audit(db)
+            if assurance_ref is not None:
+                self._check_assurance(db, assurance_ref, order, order_ref, quote_ref)
             consumed, state = self._history(db, order.request_id)
             if consumed:
                 raise ValueError("Paper request ID has already been consumed")
@@ -156,6 +191,7 @@ class PaperDesk:
                 json.dumps(
                     {
                         "kind": "paper_decision",
+                        "assurance_ref": assurance_ref,
                         "request_id": order.request_id,
                         "order": order.model_dump(mode="json"),
                         "quote": quote.model_dump(mode="json"),
@@ -199,6 +235,7 @@ class PaperDesk:
                 json.dumps(
                     {
                         "kind": "paper_fill",
+                        "rationale": "Filled after risk and compliance clearance",
                         "decision_ref": receipt,
                         "fill_id": fill,
                         "request_id": order.request_id,
