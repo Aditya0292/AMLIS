@@ -27,6 +27,8 @@ python -m venv .venv
 
 [REPO] With the project environment active, run `amlis demo` to exercise the offline SPY desk. It starts with a fresh ledger and verifies a fill, the persistent halt, a resized fill after resume, the LIVE veto and the final audit head. The printed ledger path can be passed to `amlis ledger verify` or `amlis health`. Use `--db` to choose a new ledger path.
 
+[REPO] See the [engineering and evaluation report](docs/report/README.md) for verified results, model details and release evidence.
+
 ## Structure
 ```
 amlis/
