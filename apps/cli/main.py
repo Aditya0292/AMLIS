@@ -12,6 +12,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="amlis", description="AMLIS decision-support CLI (DEMO mode only)")
     parser.add_argument("--version", action="store_true", help="print version and mode")
     commands = parser.add_subparsers(dest="command")
+    health = commands.add_parser("health", help="probe a pinned paper ledger and optional local services")
+    health.add_argument("paper_db", type=Path)
+    health.add_argument("--expected-head", required=True)
+    health.add_argument("--model-port", type=int)
+    health.add_argument("--model-sha256")
+    health.add_argument("--research-db", type=Path)
+    health.add_argument("--research-head")
     paper = commands.add_parser("paper").add_subparsers(dest="paper", required=True)
     trial = paper.add_parser("demo", help="submit a synthetic SPY paper order")
     trial.add_argument("--db", type=Path, required=True)
@@ -64,6 +71,8 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument("--output", type=Path, required=True)
     reports = commands.add_parser("report").add_subparsers(dest="report", required=True)
     reports.add_parser("assurance", help="compare offline abstention and forced calls")
+    drift = reports.add_parser("drift", help="compare two windows of settled observations")
+    drift.add_argument("path", type=Path)
     quant = reports.add_parser("quant", help="run the frozen SPY quant benchmark")
     quant.add_argument("--bars", type=Path, help="360 daily SPY closes in OHLCVBar CSV format")
     quant.add_argument("--registry", type=Path, default=Path("artifacts/quant"))
@@ -76,6 +85,22 @@ def main(argv: list[str] | None = None) -> int:
     routing.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     routing.add_argument("--registry", type=Path, help="durable registry directory on a local filesystem")
     args = parser.parse_args(argv)
+    if args.command == "health":
+        from apps.cli.operations import health as probe_health
+
+        try:
+            payload, healthy = probe_health(
+                args.paper_db,
+                args.expected_head,
+                args.model_port,
+                args.model_sha256,
+                args.research_db,
+                args.research_head,
+            )
+            print(payload)
+            return 0 if healthy else 2
+        except (OSError, ValueError) as error:
+            parser.exit(2, f"health: {error}\n")
     if args.command == "paper":
         from datetime import UTC, datetime
         from sqlite3 import Error as DatabaseError
@@ -196,6 +221,16 @@ def main(argv: list[str] | None = None) -> int:
         from apps.cli.assurance_report import main as show_assurance
 
         show_assurance()
+        return 0
+    if args.command == "report" and args.report == "drift":
+        from libs.common.pit import LookAheadError
+        from services.observability.drift import DriftWindows, compare_drift
+
+        try:
+            windows = DriftWindows.model_validate_json(args.path.read_bytes())
+            print(compare_drift(windows.reference, windows.current, windows.cutoff).model_dump_json())
+        except (OSError, ValueError, LookAheadError) as error:
+            parser.exit(2, f"drift: {error}\n")
         return 0
     if args.command == "report" and args.report == "routing":
         from sqlite3 import Error as DatabaseError
