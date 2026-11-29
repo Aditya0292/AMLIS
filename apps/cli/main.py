@@ -34,6 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     route = paper.add_parser("route", help="select a static offline research mode")
     route.add_argument("--coordination", choices=tuple(CoordinationMode), required=True)
+    route.add_argument("--calendar-csv", type=Path, help="preview prefetch for a point-in-time calendar CSV")
+    route.add_argument("--as-of", help="timezone-aware ISO timestamp for the calendar preview")
+    route.add_argument("--lead-minutes", type=int, default=30, help="look ahead this far for known schedules")
     for command in ("halt", "resume"):
         control = paper.add_parser(command, help=f"{command} the persistent paper account")
         control.add_argument("--db", type=Path, required=True)
@@ -118,14 +121,35 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as error:
             parser.exit(2, f"health: {error}\n")
     if args.command == "paper":
-        from datetime import UTC, datetime
+        import json
+        from csv import Error as CalendarCSVError
+        from datetime import UTC, datetime, timedelta
         from sqlite3 import Error as DatabaseError
 
-        from apps.cli.paper import demo, demo_route, open_desk
+        from apps.cli.paper import demo, demo_route, open_desk, preview_calendar_route
 
         try:
             if args.paper == "route":
-                print(demo_route(CoordinationMode(args.coordination)).model_dump_json())
+                route_mode = CoordinationMode(args.coordination)
+                if (args.calendar_csv is None) != (args.as_of is None):
+                    raise ValueError("Calendar preview requires both --calendar-csv and --as-of")
+                if args.calendar_csv is None:
+                    print(demo_route(route_mode).model_dump_json())
+                    return 0
+                routing_action, targets = preview_calendar_route(
+                    route_mode,
+                    args.calendar_csv,
+                    datetime.fromisoformat(args.as_of),
+                    timedelta(minutes=args.lead_minutes),
+                )
+                print(
+                    json.dumps(
+                        {
+                            "routing": routing_action.model_dump(mode="json"),
+                            "scheduled_prefetch": [target.model_dump(mode="json") for target in targets],
+                        }
+                    )
+                )
                 return 0
             if args.paper == "demo":
                 outcome = demo(args.db, args.id, args.mode, args.scenario)
@@ -135,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("Paper account database does not exist")
             desk = open_desk(args.db, lambda: datetime.now(UTC))
             print(f"Paper account {args.paper}, audit head {desk.set_halt(args.paper == 'halt')}")
-        except (OSError, ValueError, DatabaseError) as error:
+        except (OSError, ValueError, OverflowError, DatabaseError, CalendarCSVError) as error:
             parser.exit(2, f"paper: {error}\n")
         return 0
     if args.command == "ledger":

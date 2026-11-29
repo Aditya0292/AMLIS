@@ -23,3 +23,14 @@
 ## Evidence already available
 
 [REPO] See the [engineering report](report/README.md), [H1–H5 definitions and evidence gaps](report/h1-h5.md), [H6–H10 verdicts](report/h6-h10.md) and [System 1 training evidence](benchmarks/tier7-h9.md).
+
+### Scheduled-event prefetch preview
+
+[REPO] The CLI can preview the known upcoming schedules for a research mode. Pass a CSV with the existing calendar schema, an explicit as-of timestamp and a positive lead window.
+
+```powershell
+amlis paper route --coordination full_debate --calendar-csv data/calendar.csv `
+  --as-of 2026-01-05T12:00:00Z --lead-minutes 30
+```
+
+[REPO] The preview uses the latest visible vintage per event and returns events strictly after the cutoff and up to the lead boundary. It emits only schedule metadata. Executing the resulting prefetch jobs belongs to the integrated replay.

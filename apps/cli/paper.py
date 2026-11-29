@@ -1,32 +1,45 @@
 """Trusted application composition for the offline SPY paper desk."""
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib.resources import files
 from pathlib import Path
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory, mkdtemp
 
 import yaml
 
 from libs.contracts import CoordinationMode, RegimeState, RoutingAction
 from libs.contracts.paper import PaperOrder, PaperOutcome, PaperQuote
 from services.compliance_gate.paper import assess_compliance, load_demo_rules
+from services.data_plane.calendar import CalendarStore
 from services.execution.paper import PaperDesk
 from services.ledger.audit import verify_existing
 from services.risk_gate.paper import Limits, assess_order
+from services.router.calendar import PrefetchTarget, scheduled_prefetch
 from services.router.static import route_research
 
 _FIXTURE_MARK = datetime(2026, 11, 28, 14, 30, tzinfo=UTC)
 
 
-def demo_route(mode: CoordinationMode) -> RoutingAction:
+def demo_route(mode: CoordinationMode, as_of: datetime = _FIXTURE_MARK) -> RoutingAction:
     state = RegimeState(
-        timestamp=_FIXTURE_MARK,
+        timestamp=as_of,
         regime_probs=(1, 0, 0),
         shock_flag=False,
         shock_magnitude=0,
     )
     return route_research(state, tuple(CoordinationMode), lambda _role: (), requested=mode).action
+
+
+def preview_calendar_route(
+    mode: CoordinationMode, path: Path, as_of: datetime, lead: timedelta
+) -> tuple[RoutingAction, tuple[PrefetchTarget, ...]]:
+    with TemporaryDirectory(prefix="amlis-route-calendar-") as directory:
+        store = CalendarStore(Path(directory) / "calendar.db")
+        with path.open(encoding="utf-8", newline="") as source:
+            store.load_csv(source)
+        scheduled = scheduled_prefetch(store.as_of(as_of), as_of, lead)
+    return demo_route(mode, as_of), scheduled
 
 
 def open_desk(path: Path, clock: Callable[[], datetime]) -> PaperDesk:
