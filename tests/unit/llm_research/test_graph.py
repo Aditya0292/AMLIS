@@ -11,7 +11,7 @@ from services.llm_research.provider import Completion, Limits, Meter
 
 def test_mock_graph_tracks_attempt_and_actual_cost() -> None:
     records = []
-    meter = Meter(Limits(2, 3, 5000, 5000, 5000, "fixture", 64), records.append)
+    meter = Meter(Limits(2, 3, 5000, 5000, 5000, "fixture", 64), records.append, run_id="graph-test")
     t = datetime(2026, 1, 1, tzinfo=UTC)
     evidence = (
         ResearchEvidence(evidence_id="fixture", source="mock", knowable_at=t, text="signal=positive"),
@@ -48,7 +48,9 @@ def test_budget_denial_precedes_provider(limits: Limits) -> None:
 
     records = []
     t = datetime(2026, 1, 1, tzinfo=UTC)
-    assert Meter(limits, records.append).call(Never(), "analyst", "review", (), t) is None
+    assert (
+        Meter(limits, records.append, run_id="graph-test").call(Never(), "analyst", "review", (), t) is None
+    )
     assert records[0].status == "denied"
 
 
@@ -72,7 +74,7 @@ def test_invalid_completion_abstains_and_is_charged(text: str, output: int, stat
     records = []
     t = datetime(2026, 1, 1, tzinfo=UTC)
     assert (
-        Meter(Limits(2, 3, 5000, 5000, 5000, "fixture", 64), records.append).call(
+        Meter(Limits(2, 3, 5000, 5000, 5000, "fixture", 64), records.append, run_id="graph-test").call(
             Invalid(), "analyst", "review", (), t
         )
         is None
@@ -92,7 +94,9 @@ def test_transient_retry_is_metered_and_cache_is_scoped_to_model() -> None:
             return super().complete(prompt, max_output)
 
     records = []
-    meter = Meter(Limits(1, 1, 5000, 5000, 5000, "fixture", 64, retry_attempts=1), records.append)
+    meter = Meter(
+        Limits(1, 1, 5000, 5000, 5000, "fixture", 64, retry_attempts=1), records.append, run_id="graph-test"
+    )
     t = datetime(2026, 1, 1, tzinfo=UTC)
     provider = Once()
     report = meter.call(provider, "analyst", "review", (), t)

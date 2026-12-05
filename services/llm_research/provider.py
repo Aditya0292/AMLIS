@@ -50,9 +50,9 @@ class Limits:
 
 
 class Meter:
-    def __init__(
-        self, limits: Limits, audit: Callable[[LLMCallRecord], None], *, run_id: str = "research"
-    ) -> None:
+    def __init__(self, limits: Limits, audit: Callable[[LLMCallRecord], None], *, run_id: str) -> None:
+        if not run_id.strip():
+            raise ValueError("A research meter requires an explicit run ID")
         self.limits = limits
         self.audit = audit
         self._run_id = run_id

@@ -21,7 +21,7 @@ def test_sentiment_and_issuer_news_emit_structured_neutral_reports_without_data(
     from services.llm_research.provider import Meter
 
     config = load_research_config()
-    meter = Meter(config.limits, lambda _: None)
+    meter = Meter(config.limits, lambda _: None, run_id="analyst-leakage-test")
     decision = datetime(2026, 1, 1, tzinfo=UTC)
     for role in ISSUER_ANALYSTS:
         report = meter.call(MockProvider(), role, config.prompts[role], (), decision)
