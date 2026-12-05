@@ -8,7 +8,6 @@ from datetime import datetime
 from hashlib import sha256
 from time import monotonic_ns
 from typing import Protocol
-from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -51,14 +50,23 @@ class Limits:
 
 
 class Meter:
-    def __init__(self, limits: Limits, audit: Callable[[LLMCallRecord], None]) -> None:
+    def __init__(
+        self, limits: Limits, audit: Callable[[LLMCallRecord], None], *, run_id: str = "research"
+    ) -> None:
         self.limits = limits
         self.audit = audit
+        self._run_id = run_id
+        self._sequence = 0
         self.spent = 0
         self.decision_spent = 0
         self.decision: datetime | None = None
         self._cache: OrderedDict[str, tuple[str, str]] = OrderedDict()
         self._halted = False
+
+    def _next_call_id(self, prompt_hash: str) -> str:
+        self._sequence += 1
+        identity = json.dumps([self._run_id, self._sequence, prompt_hash], separators=(",", ":"))
+        return sha256(identity.encode()).hexdigest()
 
     def call(
         self,
@@ -92,8 +100,8 @@ class Meter:
         limits = self.limits
         reserve = nbytes * limits.input_price + limits.max_output * limits.output_price
         start = monotonic_ns()
-        call_id = uuid4().hex
         prompt_hash = sha256(prompt.encode()).hexdigest()
+        call_id = self._next_call_id(prompt_hash)
         key = json.dumps([provider.name, provider.model, prompt_hash, limits.max_output])
 
         def record(status: str, used_in: int = 0, used_out: int = 0, cost: int = 0) -> None:
@@ -143,7 +151,7 @@ class Meter:
                 record("unavailable", cost=reserve)
                 if attempt == limits.retry_attempts:
                     return None
-                call_id = uuid4().hex
+                call_id = self._next_call_id(prompt_hash)
                 start = monotonic_ns()
         else:
             raise RuntimeError("No research attempt executed")

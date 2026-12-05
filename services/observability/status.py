@@ -65,7 +65,8 @@ def observe_audit(path: Path, pinned_head: str) -> AuditObservation:
                 elif kind == "position":
                     scope = None
                 if "call_id" in value and "price_version" in value:
-                    call = LLMCallRecord.model_validate(value)
+                    # New audit entries omit timing. This projection only uses identity and costs.
+                    call = LLMCallRecord.model_validate({"elapsed_ms": 0, **value})
                     events = started if call.status == "started" else terminal
                     if call.call_id in events:
                         raise ValueError("Audit contains a duplicate call state")

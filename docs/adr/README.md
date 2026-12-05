@@ -11,3 +11,4 @@
 | [0007](0007-paper-assurance.md) | Abstention and linked advisory audit |
 | [0008](0008-system1-dataset.md) | Temporal teacher datasets and embargo |
 | [0009](0009-system1-local-runtime.md) | Verified training and loopback serving |
+| [0010](0010-research-audit-determinism.md) | Deterministic research audit records |

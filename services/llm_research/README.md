@@ -33,6 +33,8 @@ amlis report research --arm all --audit artifacts/research.db
 
 [REPO] The runtime records each authorization, provider attempt, evidence read, validated report and simulated position to the local SQLite audit chain. Call records use a prompt hash. Persist the printed head separately to verify the complete chain later. Use `--disable-research` to exercise the deterministic kill switch.
 
+[REPO] Independent mock replays against fresh ledgers produce the same head with matching inputs and runtime settings. A call ID derives from the replay scope, a per-scope sequence and the prompt hash. Elapsed time is available as INFO telemetry through the `apps.cli.research` logger. [Research audit payload design](../../docs/adr/0010-research-audit-determinism.md)
+
 [REPO] Research context includes only settled outcomes. Tool traces use allowlisted evidence IDs, and calendar and shock inputs use distinct channels. External news, calendar and sentiment feeds are empty in this fixture. The fixture's fundamental proxy is derived from its observable synthetic price data. LangGraph executes a bounded graph with remote tracing disabled.
 
 [REPO] The cache is bounded and process-local. The provider interface supports different named model versions. This verification uses synthetic providers and synthetic prices. Real provider adapters, external feed integration and real-data benchmarking remain pending.

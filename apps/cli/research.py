@@ -1,6 +1,7 @@
 """Offline research arms composed with the same holds and costs as the quant replay."""
 
 import json
+import logging
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
@@ -27,6 +28,27 @@ from services.llm_research.reflection import Outcome, Reflection
 from services.risk_gate.research import authorize_research
 
 ARMS = ("single", "vote", "debate")
+_LOG = logging.getLogger(__name__)
+_CALL_AUDIT_FIELDS = {
+    "call_id",
+    "timestamp",
+    "provider",
+    "model",
+    "prompt_hash",
+    "input_tokens",
+    "output_tokens",
+    "cost_microusd",
+    "price_version",
+    "status",
+}
+
+
+def append_research_call(audit: AuditLedger, record: LLMCallRecord) -> None:
+    audit.append(record.model_dump_json(include=_CALL_AUDIT_FIELDS))
+    _LOG.info(
+        "Research call timing",
+        extra={"call_id": record.call_id, "status": record.status, "elapsed_ms": record.elapsed_ms},
+    )
 
 
 def _evidence(row: Row) -> tuple[ResearchEvidence, ...]:
@@ -95,7 +117,7 @@ def research_benchmark(arm: str, audit_path: Path, *, enabled: bool = True) -> s
         raise ValueError("Unknown research arm")
     config = load_research_config()
     audit = AuditLedger(audit_path)
-    audit.verify()
+    starting_head = audit.verify()
     bars = synthetic_bars()
     marks = [b.timestamp for b in bars]
     with TemporaryDirectory() as directory:
@@ -117,9 +139,9 @@ def research_benchmark(arm: str, audit_path: Path, *, enabled: bool = True) -> s
     for name in ARMS if arm == "all" else (arm,):
 
         def log_call(record: LLMCallRecord) -> None:
-            audit.append(record.model_dump_json())
+            append_research_call(audit, record)
 
-        meter = Meter(config.limits, log_call)
+        meter = Meter(config.limits, log_call, run_id=f"research-v1:{starting_head}:{arm}:{name}")
         memory = Reflection()
         pending: deque[Outcome] = deque()
         positions: list[bool] = []

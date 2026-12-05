@@ -14,7 +14,7 @@ import yaml
 from pydantic import TypeAdapter
 
 from apps.cli.quant import dataset, synthetic_bars
-from apps.cli.research import _decision
+from apps.cli.research import _decision, append_research_call
 from libs.common.model_registry import ModelRegistry
 from libs.contracts import CoordinationMode
 from libs.contracts.models import LLMCallRecord
@@ -37,7 +37,7 @@ SEEDS = (11, 12, 13, 14, 15)
 ADAPTER = TypeAdapter(tuple[ReplayFrame, ...])
 
 
-def _freeze_tape(registry: ModelRegistry, audit: AuditLedger) -> dict[str, str]:
+def _freeze_tape(registry: ModelRegistry, audit: AuditLedger, starting_head: str) -> dict[str, str]:
     bars = synthetic_bars(41, datetime(2025, 7, 1, 21, tzinfo=UTC))
     marks = [b.timestamp for b in bars]
     with TemporaryDirectory() as directory:
@@ -54,11 +54,14 @@ def _freeze_tape(registry: ModelRegistry, audit: AuditLedger) -> dict[str, str]:
     research = load_research_config()
 
     def log_call(record: LLMCallRecord) -> None:
-        audit.append(record.model_dump_json())
+        append_research_call(audit, record)
 
     modes = research_mode_bounds()
     arms = dict(zip(modes[1:], ("single", "debate"), strict=True))
-    meters = {arm: Meter(research.limits, log_call) for arm in arms.values()}
+    meters = {
+        arm: Meter(research.limits, log_call, run_id=f"routing-v1:{starting_head}:{arm}")
+        for arm in arms.values()
+    }
     memories = {arm: Reflection() for arm in arms.values()}
     pending: dict[str, deque[Outcome]] = {arm: deque() for arm in arms.values()}
     tape: dict[int, ReplayFrame] = {}
@@ -128,8 +131,7 @@ def _evaluate(
 def routing_benchmark(directory: Path, device: str) -> str:
     registry = ModelRegistry(directory)
     audit = AuditLedger(directory / "routing-audit.db")
-    audit.verify()
-    refs = _freeze_tape(registry, audit)
+    refs = _freeze_tape(registry, audit, audit.verify())
     audit.append(json.dumps({"frozen_partitions": refs}, sort_keys=True))
     modes = research_mode_bounds()
     reward_config = files("libs.config").joinpath("defaults", "routing.yaml").read_text(encoding="utf-8")
