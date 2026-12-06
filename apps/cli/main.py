@@ -32,6 +32,11 @@ def main(argv: list[str] | None = None) -> int:
     showcase.add_argument(
         "--coordination", choices=tuple(CoordinationMode), default=CoordinationMode.QUANT_ONLY
     )
+    replay = commands.add_parser("replay", help="run the integrated synthetic SPY paper replay")
+    replay.add_argument("--output", type=Path, required=True, help="new directory for replay evidence")
+    replay.add_argument("--run-id", required=True)
+    replay.add_argument("--tape", type=Path, help="existing response tape to replay")
+    replay.add_argument("--tape-sha256", help="pinned SHA-256 of the supplied tape")
     route = paper.add_parser("route", help="select a static offline research mode")
     route.add_argument("--coordination", choices=tuple(CoordinationMode), required=True)
     route.add_argument("--calendar-csv", type=Path, help="preview prefetch for a point-in-time calendar CSV")
@@ -93,6 +98,19 @@ def main(argv: list[str] | None = None) -> int:
     routing.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     routing.add_argument("--registry", type=Path, help="durable registry directory on a local filesystem")
     args = parser.parse_args(argv)
+    if args.command == "replay":
+        import json
+        from sqlite3 import Error as DatabaseError
+
+        from apps.cli.replay import run_replay
+
+        try:
+            print(
+                json.dumps(run_replay(args.output, args.run_id, tape=args.tape, tape_hash=args.tape_sha256))
+            )
+            return 0
+        except (OSError, ValueError, RuntimeError, DatabaseError) as error:
+            parser.exit(2, f"synthetic replay halted: {error}\n")
     if args.command == "demo":
         import json
         from sqlite3 import Error as DatabaseError

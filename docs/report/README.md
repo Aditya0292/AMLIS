@@ -13,6 +13,16 @@
 
 ## Results and evidence
 
+### Integrated synthetic replay
+
+[REPO] Run `amlis replay --run-id synthetic-spy-replay-v1 --output artifacts/pipeline-replay` with a fresh output directory. The command uses a small synthetic tree fixture and the existing point-in-time feature, static router, metering, assurance and paper paths. The synthetic window contains two SPY decisions on January 5–6, 2026 UTC. This is a wiring check with a 5 bps simulated paper fee per side and simulated model charges. It has no market out-of-sample boundary.
+
+[REPO] The synthetic provider retries once and supplies a valid response on the first decision. The second synthetic decision abstains after both attempts fail. The ledger records the routing and quant receipt, attempts and simulated cost by decision, assurance, bound approvals and paper outcome. No hosted inference runs. The default command captures the fixture and replays it, checks both ledger heads, and leaves the tape, verified paper database and hash evidence under the ignored output directory. Use `--tape` with `--tape-sha256` and the original run ID to replay only.
+
+[REPO] The integration tests block socket connections and exercise I1, I4, I5 and I11 with an outage, exceptions in both gates and a failed ledger write after the fill insert. The ledger failure rolls back the paper fill. The hosted service checks remain separate synthetic calls. The CI workflow runs the test suite with no provider secrets or hosted smoke commands in its configuration.
+
+[REPO] Two Windows runs and an Ubuntu WSL replay using the pinned synthetic tape produced audit head `3612f7200e3167e126e3044ea454d110fee15d083749b20887e96ddb597d5747`. The pinned tape SHA-256 was `1dacc012cc6f4c53285bd0f55e9cb776f147d7438dd063c4a3e644cc0e241b0f`. The Windows and WSL evidence manifests are identical. WSL was on the same physical computer. Hosted CI is tracked separately.
+
 | Area | Source |
 |---|---|
 | Quant forecasts, calibration and baseline replay | [Tier 1 card](../model_cards/tier1-quant.md) |
