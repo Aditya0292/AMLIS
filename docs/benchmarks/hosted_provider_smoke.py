@@ -1,0 +1,156 @@
+"""Record one synthetic hosted completion and verify its offline ledger replay."""
+
+import argparse
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from apps.cli.research import append_research_call
+from services.ledger.audit import AuditLedger
+from services.llm_research.free_hosted import FREE_MODELS, FreeHostedProvider, HostedReply
+from services.llm_research.provider import Completion, Limits, Meter, Provider
+from services.llm_research.recording import RecordingProvider, ReplayProvider
+
+ENDPOINTS = {
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+}
+MODELS = dict(FREE_MODELS)
+
+
+class RejectRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def read_key(path: Path, provider: str) -> str:
+    expected = f"{provider.upper()}_API_KEY"
+    values = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        name, _, value = line.partition("=")
+        if name.strip() == expected:
+            values.append(value.strip().strip("\"'"))
+    if len(values) != 1 or not values[0] or any(ch.isspace() for ch in values[0]):
+        raise SystemExit(f"Set exactly one {expected} in the local .env file")
+    return values[0]
+
+
+def complete(args: argparse.Namespace, key: str, model: str, prompt: str, limit: int) -> HostedReply:
+    body = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "response_format": {"type": "json_object"},
+        "max_tokens" if args.provider == "gemini" else "max_completion_tokens": limit,
+    }
+    if args.provider == "groq":
+        body["reasoning_effort"] = "low"
+    if args.provider == "openrouter":
+        body["provider"] = {
+            "only": [args.serving_endpoint],
+            "allow_fallbacks": False,
+            "max_price": {"prompt": 0, "completion": 0, "request": 0},
+        }
+    request = Request(
+        ENDPOINTS[args.provider],
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+    try:
+        with build_opener(RejectRedirects()).open(request, timeout=45) as response:
+            payload = response.read(131_073)
+    except HTTPError as exc:
+        raise SystemExit(f"{args.provider} synthetic request returned HTTP {exc.code}") from None
+    except (URLError, TimeoutError):
+        raise SystemExit(f"{args.provider} synthetic request did not complete") from None
+    if len(payload) > 131_072:
+        raise ValueError("Hosted response exceeds the smoke response limit")
+    try:
+        result = json.loads(payload, parse_float=Decimal)
+        usage = result["usage"]
+        if args.provider == "openrouter" and result["provider"] != args.serving_name:
+            raise ValueError("The response serving provider differs from the pinned provider")
+        cost = usage.get("cost")
+        if cost is not None and type(cost) not in (int, Decimal):
+            raise ValueError("The returned usage cost is malformed")
+        tokens_in, tokens_out = usage["prompt_tokens"], usage["completion_tokens"]
+        if args.provider == "gemini":
+            tokens_out = usage["total_tokens"] - tokens_in
+        content = result["choices"][0]["message"]["content"]
+        if not isinstance(content, str) or type(tokens_in) is not int or type(tokens_out) is not int:
+            raise ValueError("The returned content or usage is malformed")
+        return HostedReply(
+            result["model"],
+            Completion(content, tokens_in, tokens_out),
+            Decimal(cost) if cost is not None else None,
+        )
+    except (KeyError, TypeError, IndexError, ValueError):
+        raise ValueError("The hosted provider returned unexpected response metadata") from None
+
+
+def run(path: Path, provider: Provider, run_id: str) -> str:
+    ledger = AuditLedger(path)
+    limits = Limits(0, 0, 0, 0, 0, "hosted-free-smoke", 512)
+    meter = Meter(limits, lambda record: append_research_call(ledger, record), run_id=run_id)
+    report = meter.call(
+        provider,
+        "technical",
+        'Synthetic fixture. Return JSON with role "technical", stance "neutral", '
+        'rationale "No evidence supplied", and citations [].',
+        (),
+        datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    if report is None or meter.spent:
+        raise ValueError("The hosted smoke did not produce a valid zero-budget analyst report")
+    return ledger.verify()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("provider", choices=ENDPOINTS)
+    parser.add_argument("--env", type=Path, default=Path(".env"))
+    parser.add_argument("--output", type=Path, required=True, help="New directory under ignored artifacts")
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--billing-disabled-confirmed", action="store_true")
+    parser.add_argument("--serving-endpoint", help="Pinned OpenRouter routing slug")
+    parser.add_argument("--serving-name", help="Exact OpenRouter response provider name")
+    args = parser.parse_args()
+    if not args.billing_disabled_confirmed:
+        parser.error("Verify free-only account billing before running")
+    if args.provider == "openrouter" and not (args.serving_endpoint and args.serving_name):
+        parser.error("OpenRouter requires a pinned endpoint and response provider name")
+    if not args.run_id.strip():
+        parser.error("A nonempty run ID is required")
+    if args.output.exists() or Path("artifacts").resolve() not in args.output.resolve().parents:
+        parser.error("Select a new directory under the repository's ignored artifacts directory")
+    key = read_key(args.env, args.provider)
+    provider = FreeHostedProvider(
+        args.provider,
+        MODELS[args.provider],
+        lambda *request: complete(args, key, *request),
+        billing_disabled_confirmed=True,
+    )
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        capture = RecordingProvider(provider, run_id=args.run_id)
+        head = run(root / "captured.db", capture, args.run_id)
+        args.output.mkdir()
+        tape = args.output / "responses.json"
+        digest = capture.save(tape)
+        replay = ReplayProvider(tape, expected_hash=digest, run_id=args.run_id)
+        if run(root / "replayed.db", replay, args.run_id) != head:
+            raise ValueError("Hosted replay ledger head mismatch")
+        replay.assert_consumed()
+        (args.output / "evidence.json").write_text(
+            json.dumps({"run_id": args.run_id, "ledger_head": head, "tape_sha256": digest}),
+            encoding="utf-8",
+        )
+        print(f"Captured and replayed one synthetic response with ledger head {head}")
+
+
+if __name__ == "__main__":
+    main()
