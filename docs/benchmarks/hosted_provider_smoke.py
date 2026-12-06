@@ -61,7 +61,11 @@ def complete(args: argparse.Namespace, key: str, model: str, prompt: str, limit:
     request = Request(
         args.endpoint,
         data=json.dumps(body).encode(),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": "AMLIS/0.1 synthetic-smoke",
+        },
     )
     try:
         with build_opener(RejectRedirects()).open(request, timeout=45) as response:
