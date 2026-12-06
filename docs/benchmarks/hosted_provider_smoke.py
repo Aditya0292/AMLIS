@@ -12,7 +12,12 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from apps.cli.research import append_research_call
 from services.ledger.audit import AuditLedger
-from services.llm_research.free_hosted import FREE_MODELS, FreeHostedProvider, HostedReply
+from services.llm_research.free_hosted import (
+    FREE_MODELS,
+    GROQ_EXPLORATORY_MODEL,
+    FreeHostedProvider,
+    HostedReply,
+)
 from services.llm_research.provider import Completion, Limits, Meter, Provider
 from services.llm_research.recording import RecordingProvider, ReplayProvider
 
@@ -21,7 +26,7 @@ ENDPOINTS = {
     "cloudflare": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions",
     "openrouter": "https://openrouter.ai/api/v1/chat/completions",
 }
-MODELS = dict(FREE_MODELS)
+MODELS = {provider: model for provider, model in FREE_MODELS if model != GROQ_EXPLORATORY_MODEL}
 
 
 class RejectRedirects(HTTPRedirectHandler):
@@ -49,7 +54,7 @@ def complete(args: argparse.Namespace, key: str, model: str, prompt: str, limit:
     if args.provider != "openrouter":
         body["response_format"] = {"type": "json_object"}
     if args.provider == "groq":
-        body["reasoning_effort"] = "low"
+        body["reasoning_effort"] = "none" if model == GROQ_EXPLORATORY_MODEL else "low"
     if args.provider == "cloudflare":
         body["store"] = False
     if args.provider == "openrouter":
@@ -121,6 +126,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True, help="New directory under ignored artifacts")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--billing-disabled-confirmed", action="store_true")
+    parser.add_argument("--exploratory", action="store_true", help="Use the pinned exploratory Groq model")
     parser.add_argument("--serving-endpoint", help="Pinned OpenRouter routing slug")
     parser.add_argument("--serving-name", help="Exact OpenRouter response provider name")
     args = parser.parse_args()
@@ -128,11 +134,18 @@ def main() -> None:
         parser.error("Verify free-only account billing before running")
     if args.provider == "openrouter" and not (args.serving_endpoint and args.serving_name):
         parser.error("OpenRouter requires a pinned endpoint and response provider name")
+    if args.exploratory and args.provider != "groq":
+        parser.error("--exploratory is only supported with Groq")
     if not args.run_id.strip():
         parser.error("A nonempty run ID is required")
     if args.output.exists() or Path("artifacts").resolve() not in args.output.resolve().parents:
         parser.error("Select a new directory under the repository's ignored artifacts directory")
     args.endpoint = ENDPOINTS[args.provider]
+    model = MODELS[args.provider]
+    if args.exploratory:
+        model = read_setting(args.env, "GROQ_EXPLORATORY_MODEL")
+        if model != GROQ_EXPLORATORY_MODEL:
+            parser.error(f"GROQ_EXPLORATORY_MODEL must be {GROQ_EXPLORATORY_MODEL}")
     key = read_setting(args.env, f"{args.provider.upper()}_API_KEY")
     if args.provider == "cloudflare":
         account_id = read_setting(args.env, "CLOUDFLARE_ACCOUNT_ID")
@@ -141,7 +154,7 @@ def main() -> None:
         args.endpoint = args.endpoint.format(account_id=account_id)
     provider = FreeHostedProvider(
         args.provider,
-        MODELS[args.provider],
+        model,
         lambda *request: complete(args, key, *request),
         billing_disabled_confirmed=True,
     )

@@ -7,9 +7,11 @@ from typing import Final
 
 from services.llm_research.provider import Completion
 
+GROQ_EXPLORATORY_MODEL: Final = "qwen/qwen3.8-27b"
 FREE_MODELS: Final = frozenset(
     {
         ("groq", "openai/gpt-oss-120b"),
+        ("groq", GROQ_EXPLORATORY_MODEL),
         ("cloudflare", "@cf/zai-org/glm-4.7-flash"),
         ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
     }
