@@ -24,6 +24,8 @@
 
 Use hosted research inference on free-tier accounts, with a **$0 API spend cap**. Market-data permissions and fees are separate.
 
+See the [draft study protocol](free-hosted-study-protocol.md) for dated provider sources, quota estimates, matched-arm rules and data-handling tiers.
+
 - [PROPOSED] GroqCloud Free with `openai/gpt-oss-120b`. [Rate limits](https://console.groq.com/docs/rate-limits) · [Billing](https://console.groq.com/docs/billing-faqs) · [Data handling](https://console.groq.com/docs/your-data)
 - [PROPOSED] Google Gemini API Free with `gemini-3.1-flash-lite`. Google may use unpaid requests and responses for product improvement. [Pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite) · [Terms](https://aistudio.google.com/docs/terms#unpaid-services)
 - [PROPOSED] OpenRouter Free with `nvidia/nemotron-3-ultra-550b-a55b:free`. Free variants share a 50-request daily cap on an unfunded account. [Model](https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free) · [Free quota](https://openrouter.ai/collections/free-models/) · [Privacy](https://openrouter.ai/privacy)
