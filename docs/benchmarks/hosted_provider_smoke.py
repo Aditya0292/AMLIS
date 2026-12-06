@@ -5,6 +5,7 @@ import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from re import fullmatch
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -17,7 +18,7 @@ from services.llm_research.recording import RecordingProvider, ReplayProvider
 
 ENDPOINTS = {
     "groq": "https://api.groq.com/openai/v1/chat/completions",
-    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    "cloudflare": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions",
     "openrouter": "https://openrouter.ai/api/v1/chat/completions",
 }
 MODELS = dict(FREE_MODELS)
@@ -28,8 +29,7 @@ class RejectRedirects(HTTPRedirectHandler):
         return None
 
 
-def read_key(path: Path, provider: str) -> str:
-    expected = f"{provider.upper()}_API_KEY"
+def read_setting(path: Path, expected: str) -> str:
     values = []
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         name, _, value = line.partition("=")
@@ -44,12 +44,14 @@ def complete(args: argparse.Namespace, key: str, model: str, prompt: str, limit:
     body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
-        "max_completion_tokens" if args.provider == "groq" else "max_tokens": limit,
+        "max_tokens" if args.provider == "openrouter" else "max_completion_tokens": limit,
     }
     if args.provider != "openrouter":
         body["response_format"] = {"type": "json_object"}
     if args.provider == "groq":
         body["reasoning_effort"] = "low"
+    if args.provider == "cloudflare":
+        body["store"] = False
     if args.provider == "openrouter":
         body["provider"] = {
             "only": [args.serving_endpoint],
@@ -57,7 +59,7 @@ def complete(args: argparse.Namespace, key: str, model: str, prompt: str, limit:
             "max_price": {"prompt": 0, "completion": 0, "request": 0},
         }
     request = Request(
-        ENDPOINTS[args.provider],
+        args.endpoint,
         data=json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
     )
@@ -79,8 +81,6 @@ def complete(args: argparse.Namespace, key: str, model: str, prompt: str, limit:
         if cost is not None and type(cost) not in (int, Decimal):
             raise ValueError("The returned usage cost is malformed")
         tokens_in, tokens_out = usage["prompt_tokens"], usage["completion_tokens"]
-        if args.provider == "gemini":
-            tokens_out = usage["total_tokens"] - tokens_in
         content = result["choices"][0]["message"]["content"]
         if not isinstance(content, str) or type(tokens_in) is not int or type(tokens_out) is not int:
             raise ValueError("The returned content or usage is malformed")
@@ -128,7 +128,13 @@ def main() -> None:
         parser.error("A nonempty run ID is required")
     if args.output.exists() or Path("artifacts").resolve() not in args.output.resolve().parents:
         parser.error("Select a new directory under the repository's ignored artifacts directory")
-    key = read_key(args.env, args.provider)
+    args.endpoint = ENDPOINTS[args.provider]
+    key = read_setting(args.env, f"{args.provider.upper()}_API_KEY")
+    if args.provider == "cloudflare":
+        account_id = read_setting(args.env, "CLOUDFLARE_ACCOUNT_ID")
+        if not fullmatch(r"[0-9a-fA-F]{32}", account_id):
+            parser.error("CLOUDFLARE_ACCOUNT_ID must be a 32-character hexadecimal identifier")
+        args.endpoint = args.endpoint.format(account_id=account_id)
     provider = FreeHostedProvider(
         args.provider,
         MODELS[args.provider],

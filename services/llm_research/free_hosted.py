@@ -10,7 +10,7 @@ from services.llm_research.provider import Completion
 FREE_MODELS: Final = frozenset(
     {
         ("groq", "openai/gpt-oss-120b"),
-        ("gemini", "gemini-3.1-flash-lite"),
+        ("cloudflare", "@cf/zai-org/glm-4.7-flash"),
         ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
     }
 )
