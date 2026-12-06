@@ -44,9 +44,10 @@ def complete(args: argparse.Namespace, key: str, model: str, prompt: str, limit:
     body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
-        "response_format": {"type": "json_object"},
-        "max_tokens" if args.provider == "gemini" else "max_completion_tokens": limit,
+        "max_completion_tokens" if args.provider == "groq" else "max_tokens": limit,
     }
+    if args.provider != "openrouter":
+        body["response_format"] = {"type": "json_object"}
     if args.provider == "groq":
         body["reasoning_effort"] = "low"
     if args.provider == "openrouter":
