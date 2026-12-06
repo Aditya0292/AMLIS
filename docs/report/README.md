@@ -21,7 +21,11 @@
 
 [REPO] The integration tests block socket connections and exercise I1, I4, I5 and I11 with an outage, exceptions in both gates and a failed ledger write after the fill insert. The ledger failure rolls back the paper fill. The hosted service checks remain separate synthetic calls. The CI workflow runs the test suite with no provider secrets or hosted smoke commands in its configuration.
 
-[REPO] Two Windows runs and an Ubuntu WSL replay using the pinned synthetic tape produced audit head `3612f7200e3167e126e3044ea454d110fee15d083749b20887e96ddb597d5747`. The pinned tape SHA-256 was `1dacc012cc6f4c53285bd0f55e9cb776f147d7438dd063c4a3e644cc0e241b0f`. The Windows and WSL evidence manifests are identical. WSL was on the same physical computer. Hosted CI is tracked separately.
+[REPO] Two Windows runs and an Ubuntu WSL replay using the pinned synthetic tape produced audit head `3612f7200e3167e126e3044ea454d110fee15d083749b20887e96ddb597d5747`. The pinned tape SHA-256 was `1dacc012cc6f4c53285bd0f55e9cb776f147d7438dd063c4a3e644cc0e241b0f`. The Windows and WSL evidence manifests are identical. WSL was on the same physical computer.
+
+### Hosted CI
+
+[REPO] GitHub Actions passed for commit `1eac4d1` on both hosted runners. The active ruleset requires the Windows and Linux jobs and a squash pull request on `main` and `develop`. It requires zero approving reviews for solo merges. The remote `develop` ref was absent when verified. [Windows job](https://github.com/Aditya0292/AMLIS/actions/runs/47640034569/job/146052080962) · [Linux job](https://github.com/Aditya0292/AMLIS/actions/runs/47640034569/job/146052080619) · [Ruleset](https://github.com/Aditya0292/AMLIS/rules/28864910)
 
 | Area | Source |
 |---|---|
@@ -38,4 +42,4 @@
 
 ## Release disposition
 
-[REPO] The local checkout demonstrates synthetic paper execution and advisor training, serving and evaluation. Real point-in-time vendor data, an independently labelled benchmark, a matched LLM comparator, hosted CI and independent release sign-off are outstanding. The supplied v0.4 draft gives the hypothesis definitions. The frozen test protocol and departmental report template remain unverified. [Architecture completion plan](../architecture-completion.md)
+[REPO] This checkout demonstrates synthetic paper execution and advisor training, serving and evaluation. Real point-in-time vendor data, an independently labelled benchmark, a matched LLM comparator and independent release sign-off are outstanding. The supplied v0.4 draft gives the hypothesis definitions. The frozen test protocol and departmental report template remain unverified. [Architecture completion plan](../architecture-completion.md)
