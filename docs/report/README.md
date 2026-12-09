@@ -37,6 +37,12 @@ amlis replay --run-id trained-synthetic-spy-v2 --output artifacts/trained-replay
 
 [UNKNOWN] Massive referred to the published terms for individual plans. A fresh key is required before issuing the read-only SPY request. Private historical ingestion and the real-data study remain open. Keep training on the generated fixture pending express permission for licensed data. [Market Data Terms](https://massive.com/legal/market-data-terms-of-service)
 
+[REPO] The private sample command requests unadjusted daily SPY bars and saves the source response and a SHA-256 receipt under ignored `artifacts/`. It checks the response identity, count, date range and OHLCV structure. The receipt records collection time. Keep the snapshot private and treat historical publication and revision times as unverified.
+
+```powershell
+amlis report market-sample --start 2026-12-01 --end 2026-12-09 --output artifacts/massive-spy-preflight
+```
+
 ### Hosted CI
 
 [REPO] GitHub Actions passed for commit `1eac4d1` on both hosted runners. The active ruleset requires the Windows and Linux jobs and a squash pull request on `main` and `develop`. It requires zero approving reviews for solo merges. The remote `develop` ref was absent when verified. [Windows job](https://github.com/Aditya0292/AMLIS/actions/runs/47640034569/job/146052080962) · [Linux job](https://github.com/Aditya0292/AMLIS/actions/runs/47640034569/job/146052080619) · [Ruleset](https://github.com/Aditya0292/AMLIS/rules/28864910)

@@ -88,6 +88,12 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     evaluate.add_argument("--output", type=Path, required=True)
     reports = commands.add_parser("report").add_subparsers(dest="report", required=True)
+    market_sample = reports.add_parser("market-sample", help="capture an ignored private SPY data sample")
+    from datetime import date
+
+    market_sample.add_argument("--start", type=date.fromisoformat, required=True)
+    market_sample.add_argument("--end", type=date.fromisoformat, required=True)
+    market_sample.add_argument("--output", type=Path, required=True)
     reports.add_parser("assurance", help="compare offline abstention and forced calls")
     drift = reports.add_parser("drift", help="compare two windows of settled observations")
     drift.add_argument("path", type=Path)
@@ -289,6 +295,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Dataset SHA-256 {result.digest()}")
         except (OSError, ValueError, DatabaseError, LookAheadError) as error:
             parser.exit(2, f"system1 dataset: {error}\n")
+        return 0
+    if args.command == "report" and args.report == "market-sample":
+        import json
+        from datetime import UTC, datetime
+
+        from apps.cli.market_sample import capture
+
+        try:
+            print(json.dumps(capture(args.start, args.end, args.output, clock=lambda: datetime.now(UTC))))
+        except (OSError, ValueError) as error:
+            parser.exit(2, f"market sample: {error}\n")
         return 0
     if args.command == "report" and args.report == "assurance":
         from apps.cli.assurance_report import main as show_assurance
