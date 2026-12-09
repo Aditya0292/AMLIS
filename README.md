@@ -11,8 +11,43 @@ router, with deterministic risk and compliance gates that no model can override.
 | Rushikesh | Supporting builder (docs, loaders, simple features, CLI, reports) |
 
 ## Quickstart
+
+[REPO] From the AMLIS checkout, install the terminal package and run the synthetic paper pipeline.
+Use a new output directory for each run. The default device is CPU.
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install ".[quant,research]"
+.\.venv\Scripts\amlis.exe run --output artifacts\paper-run
+```
+
+**Linux / WSL**
+
 ```bash
-git clone <repo-url> && cd amlis
+python3 -m venv .venv
+.venv/bin/python -m pip install '.[quant,research]'
+.venv/bin/amlis run --output artifacts/paper-run
+```
+
+[REPO] `amlis run` trains and evaluates a quant ensemble on synthetic SPY bars, then runs two paper
+decisions through regime detection, static routing and a connected LangGraph debate with an offline response
+fixture. The technical, fundamental, calendar and shock analysts contribute reports. Bull, bear and base
+agents read the prior reports and evidence, and the facilitator reads the debate reports. Its conclusion
+enters assurance, which can abstain before order approval. A fill requires both deterministic gates.
+The terminal shows the agent sequence, attempts, simulated research cost, paper disposition and verified
+ledger head. `--format json` prints the evidence manifest for scripts.
+
+[REPO] The output contains `quant.txt` with the synthetic out-of-sample metrics and cost assumptions,
+`models/` with hashed local artifacts, and `replay/` with the response tape, SQLite paper ledger and
+`evidence.json`. A wheel can be built with `python -m pip wheel --no-deps --wheel-dir dist .` and installed
+by passing the wheel path to `pip install` with the `[quant,research]` extras.
+
+### Developer checks
+
+```bash
+git clone https://github.com/Aditya0292/AMLIS.git && cd AMLIS
 
 # Linux / macOS:
 make setup      # venv, dev dependencies, pre-commit hooks

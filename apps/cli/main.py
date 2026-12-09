@@ -32,6 +32,11 @@ def main(argv: list[str] | None = None) -> int:
     showcase.add_argument(
         "--coordination", choices=tuple(CoordinationMode), default=CoordinationMode.QUANT_ONLY
     )
+    run = commands.add_parser("run", help="train, debate and verify the offline synthetic paper pipeline")
+    run.add_argument("--output", type=Path, required=True, help="new directory for the complete run")
+    run.add_argument("--run-id", default="synthetic-paper-v1")
+    run.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    run.add_argument("--format", choices=("text", "json"), default="text")
     replay = commands.add_parser("replay", help="run the integrated synthetic SPY paper replay")
     replay.add_argument("--output", type=Path, required=True, help="new directory for replay evidence")
     replay.add_argument("--run-id", required=True)
@@ -109,6 +114,32 @@ def main(argv: list[str] | None = None) -> int:
     routing.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     routing.add_argument("--registry", type=Path, help="durable registry directory on a local filesystem")
     args = parser.parse_args(argv)
+    if args.command == "run":
+        import json
+        from sqlite3 import Error as DatabaseError
+        from sys import stderr
+
+        from apps.cli.run import run_sample, terminal_summary
+
+        try:
+            if args.format == "text":
+                print(
+                    "AMLIS | Training the synthetic ensemble and replaying the research graph...",
+                    file=stderr,
+                )
+            run_evidence = run_sample(args.output, args.run_id, args.device)
+            if args.format == "json":
+                print(json.dumps(run_evidence, sort_keys=True))
+            else:
+                print(terminal_summary(args.output, args.run_id, str(run_evidence["ledger_head"])))
+            return 0
+        except ImportError:
+            parser.exit(
+                2,
+                'Install the research and quant extras with pip install ".[research,quant]".\n',
+            )
+        except (OSError, ValueError, RuntimeError, DatabaseError) as error:
+            parser.exit(2, f"synthetic run halted: {error}\n")
     if args.command == "replay":
         import json
         from sqlite3 import Error as DatabaseError
@@ -347,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.exit(2, f"research benchmark: {error}\n")
         return 0
     if args.command == "report":
-        from apps.cli.quant import benchmark, read_bars, synthetic_bars
+        from apps.cli.quant import SYNTHETIC_SOURCE, benchmark, read_bars, synthetic_bars
         from libs.common.model_registry import ModelRegistry
 
         try:
@@ -357,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
                     bars,
                     ModelRegistry(args.registry),
                     args.device,
-                    str(args.bars) if args.bars else "synthetic seed 17",
+                    str(args.bars) if args.bars else SYNTHETIC_SOURCE,
                 )
             )
         except (ValueError, OSError, ImportError) as error:

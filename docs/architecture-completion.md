@@ -1,6 +1,25 @@
 # AMLIS v0.4 completion plan
 
-[SPEC] The supplied v0.4 draft defines the target decision workflow, research roster and H1–H10. [REPO] The verified local baseline at `2ca5ae8` implements an offline SPY paper desk and separate research, quant and training commands. The next milestone is one reproducible decision replay that runs those components together.
+[SPEC] The supplied v0.4 draft defines the target decision workflow, research roster and H1–H10.
+[REPO] The terminal release candidate has a single synthetic SPY command, `amlis run`, which trains and
+evaluates the ensemble and runs the connected research debate through assurance and the paper desk. See the
+[installation and run commands](../README.md#quickstart).
+
+## Terminal release sequence
+
+1. [REPO] Install the wheel and run the synthetic pipeline on Windows or WSL. The terminal displays
+   the paper mode, decision timestamp, quant probability, route, agent handoffs, research attempts,
+   simulated cost, paper disposition and audit head. The evidence bundle contains the model and tape hashes.
+2. [PROPOSED] Finish the research conference by sequencing the remaining synthesis and stress perspectives,
+   wiring versioned knowledge and point-in-time memory, and adding bounded analyst parallelism with stable
+   output ordering. Verify restart, timeout and quota exhaustion before enabling these roles in the default path.
+3. [PROPOSED] Qualify the private SPY feed, corporate actions, point-in-time macros and the locked evaluation
+   window. Run the defined comparator study and retain separate results for synthetic and historical samples.
+4. [PROPOSED] Install the same release candidate in fresh Windows and Linux environments, verify the pinned
+   replay and paper safeguards, and publish the wheel, checksum and release evidence after the applicable checks.
+
+[REPO] For reproducibility, keep the model and snapshot digests, response tape digest and run ID fixed
+and use `amlis replay`. A fresh training run can produce a different model hash across numerical environments.
 
 ## Remaining work in build order
 

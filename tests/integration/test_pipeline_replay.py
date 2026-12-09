@@ -8,10 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from apps.cli import assurance, paper
+from apps.cli import assurance, paper, run
 from apps.cli.main import main
-from apps.cli.quant import Bundle, bar_snapshot, synthetic_bars
+from apps.cli.quant import SYNTHETIC_SOURCE, BenchmarkResult, Bundle, bar_snapshot, synthetic_bars
 from libs.common.model_registry import ModelRegistry
+from libs.contracts import OHLCVBar
 from libs.contracts.paper import PaperOrder, PaperRiskApproval, content_hash
 from services.ledger.audit import verify_existing
 from services.quant_ensemble.sequence import TemporalModel
@@ -91,7 +92,9 @@ def test_pipeline_replays_retry_and_outage_with_bound_approvals(tmp_path: Path) 
     assert decision["compliance"]["risk_ref"] == content_hash(risk)
 
 
-def test_pinned_ensemble_replay_runs_full_debate_without_network(tmp_path: Path) -> None:
+def test_pinned_ensemble_replay_runs_full_debate_without_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     bars = synthetic_bars()
     registry = ModelRegistry(tmp_path / "models")
     snapshot = registry.publish(bar_snapshot(bars))
@@ -152,6 +155,29 @@ def test_pinned_ensemble_replay_runs_full_debate_without_network(tmp_path: Path)
     reports = [row for row in rows if row.get("kind") == "replay_research"]
     assert [row["attempts"] for row in reports] == [8, 8]
     assert all(row["reports"][-1]["role"] == "facilitator" for row in reports)
+
+    def fixture_benchmark(
+        input_bars: tuple[OHLCVBar, ...], output_registry: ModelRegistry, device: str, source: str
+    ) -> BenchmarkResult:
+        assert (input_bars, device, source) == (bars, "cpu", SYNTHETIC_SOURCE)
+        return BenchmarkResult(
+            "Test quant evaluation",
+            output_registry.publish(registry.read(digest)),
+            output_registry.publish(registry.read(snapshot)),
+        )
+
+    monkeypatch.setattr(run, "evaluate_benchmark", fixture_benchmark)
+    capsys.readouterr()
+    output = tmp_path / "terminal"
+    assert main(["run", "--output", str(output), "--run-id", "ensemble-test"]) == 0
+    summary = capsys.readouterr().out
+    assert "PAPER | SYNTHETIC SPY" in summary
+    assert "Router full_debate" in summary
+    assert "facilitator" in summary
+    assert "Paper decision NO FILL" in summary
+    assert f"Verified ledger head {evidence['ledger_head']}" in summary
+    assert (output / "quant.txt").read_text(encoding="utf-8").strip() == "Test quant evaluation"
+    assert (output / "replay" / "evidence.json").read_bytes() == (replay / "evidence.json").read_bytes()
 
 
 @pytest.mark.parametrize("gate", ["assess_order", "assess_compliance"])

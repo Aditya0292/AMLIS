@@ -19,6 +19,8 @@ from services.quant_ensemble.sequence import TemporalModel, fit_temporal
 from services.quant_ensemble.stacking import Blender, calibration_metrics, fit_logistic
 from services.quant_ensemble.trees import FEATURES, Artifact, BoostedTrees, fit_trees
 
+SYNTHETIC_SOURCE = "synthetic seed 17"
+
 
 class Bundle(Artifact):
     protocol: str
@@ -119,7 +121,20 @@ def dataset(store: PointInTimeStore, marks: list[datetime], symbol: str) -> dict
     }
 
 
+@dataclass(frozen=True)
+class BenchmarkResult:
+    report: str
+    model_sha256: str
+    snapshot_sha256: str | None
+
+
 def benchmark(bars: Iterable[OHLCVBar], registry: ModelRegistry, device: str, source: str) -> str:
+    return evaluate_benchmark(bars, registry, device, source).report
+
+
+def evaluate_benchmark(
+    bars: Iterable[OHLCVBar], registry: ModelRegistry, device: str, source: str
+) -> BenchmarkResult:
     data = tuple(sorted(bars, key=lambda b: (b.timestamp, b.knowable_at)))
     marks = sorted({b.timestamp for b in data})
     if len(marks) != 360 or {b.symbol for b in data} != {"SPY"}:
@@ -189,8 +204,9 @@ def benchmark(bars: Iterable[OHLCVBar], registry: ModelRegistry, device: str, so
         f"Artifact SHA-256 {ref}",
         "Strategy             Net return   Max drawdown   Exposure",
     ]
-    if source == "synthetic seed 17":
-        lines.append(f"Synthetic snapshot SHA-256 {registry.publish(bar_snapshot(data))}")
+    snapshot = registry.publish(bar_snapshot(data)) if source == SYNTHETIC_SOURCE else None
+    if snapshot is not None:
+        lines.append(f"Synthetic snapshot SHA-256 {snapshot}")
     for name, positions in flags.items():
         result = score_positions(prices, positions, 5.0)
         lines.append(
@@ -200,4 +216,4 @@ def benchmark(bars: Iterable[OHLCVBar], registry: ModelRegistry, device: str, so
         f"OOS decisions {len(test)} | stack Brier {brier:.4f} | ECE(10) {ece:.4f} | abstained {abstained}"
     )
     lines.append(f"Temporal CNN held-out Brier {calibration_metrics(seq_probs, labels)[0]:.4f}")
-    return "\n".join(lines)
+    return BenchmarkResult("\n".join(lines), ref, snapshot)
