@@ -78,6 +78,31 @@ def read_bars(path: Path) -> tuple[OHLCVBar, ...]:
         return tuple(OHLCVBar.model_validate(row) for row in reader)
 
 
+def bar_snapshot(bars: Iterable[OHLCVBar]) -> bytes:
+    return b"\n".join(b.model_dump_json().encode() for b in bars)
+
+
+def quant_inputs(
+    bars: tuple[OHLCVBar, ...],
+    symbol: str,
+    cutoff: datetime,
+) -> tuple[tuple[float, ...], tuple[float, ...], bool]:
+    visible = tuple(b for b in bars if b.knowable_at <= cutoff and b.symbol == symbol)
+    prices = [b.close for b in visible[-9:]]
+    if len(visible) < 50:
+        raise ValueError("Quant inference requires 50 visible closing bars")
+    f = {v.name: float(v.value) for v in technical_features(visible, symbol, cutoff)}
+    features = (
+        f["rsi_14"] / 100,
+        prices[-1] / f["sma_20"] - 1,
+        prices[-1] / f["sma_50"] - 1,
+        f["macd_hist"] / prices[-1],
+        f["volatility_20"],
+    )
+    history = tuple(100 * (log(b) - log(a)) for a, b in zip(prices[:-1], prices[1:], strict=True))
+    return features, history, prices[-1] > prices[-6]
+
+
 def dataset(store: PointInTimeStore, marks: list[datetime], symbol: str) -> dict[int, Row]:
     snapshots = {}
     closes = []
@@ -87,17 +112,7 @@ def dataset(store: PointInTimeStore, marks: list[datetime], symbol: str) -> dict
             raise ValueError(f"Benchmark requires an available closing mark at {t.isoformat()}")
         closes.append(bars[-1].close)
         if 50 <= i <= 357:
-            prices = [b.close for b in bars[-9:]]
-            f = {v.name: float(v.value) for v in technical_features(bars, symbol, t)}
-            x = (
-                f["rsi_14"] / 100,
-                prices[-1] / f["sma_20"] - 1,
-                prices[-1] / f["sma_50"] - 1,
-                f["macd_hist"] / prices[-1],
-                f["volatility_20"],
-            )
-            history = tuple(100 * (log(b) - log(a)) for a, b in zip(prices[:-1], prices[1:], strict=True))
-            snapshots[i] = (x, history, prices[-1] > prices[-6])
+            snapshots[i] = quant_inputs(bars, symbol, t)
     return {
         i: Row(marks[i], x, h, m, int(closes[i + 2] > closes[i + 1]), closes[i + 1], closes[i + 2])
         for i, (x, h, m) in snapshots.items()
@@ -137,7 +152,7 @@ def benchmark(bars: Iterable[OHLCVBar], registry: ModelRegistry, device: str, so
         temporal=seq,
         blender=Blender(stack=stack, calibration=calibration),
         training_data_sha256=hashlib.sha256(
-            b"\n".join(b.model_dump_json().encode() for b in data if b.knowable_at <= marks[271])
+            bar_snapshot(b for b in data if b.knowable_at <= marks[271])
         ).hexdigest(),
     )
     ref = registry.publish(bundle.model_dump_json().encode())
@@ -174,6 +189,8 @@ def benchmark(bars: Iterable[OHLCVBar], registry: ModelRegistry, device: str, so
         f"Artifact SHA-256 {ref}",
         "Strategy             Net return   Max drawdown   Exposure",
     ]
+    if source == "synthetic seed 17":
+        lines.append(f"Synthetic snapshot SHA-256 {registry.publish(bar_snapshot(data))}")
     for name, positions in flags.items():
         result = score_positions(prices, positions, 5.0)
         lines.append(

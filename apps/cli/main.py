@@ -37,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     replay.add_argument("--run-id", required=True)
     replay.add_argument("--tape", type=Path, help="existing response tape to replay")
     replay.add_argument("--tape-sha256", help="pinned SHA-256 of the supplied tape")
+    replay.add_argument(
+        "--quant-registry", type=Path, help="registry containing the trained synthetic bundle"
+    )
+    replay.add_argument("--quant-sha256", help="pinned SHA-256 of the trained synthetic bundle")
+    replay.add_argument("--snapshot-sha256", help="pinned synthetic bars in the same registry")
     route = paper.add_parser("route", help="select a static offline research mode")
     route.add_argument("--coordination", choices=tuple(CoordinationMode), required=True)
     route.add_argument("--calendar-csv", type=Path, help="preview prefetch for a point-in-time calendar CSV")
@@ -106,7 +111,17 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             print(
-                json.dumps(run_replay(args.output, args.run_id, tape=args.tape, tape_hash=args.tape_sha256))
+                json.dumps(
+                    run_replay(
+                        args.output,
+                        args.run_id,
+                        tape=args.tape,
+                        tape_hash=args.tape_sha256,
+                        quant_registry=args.quant_registry,
+                        quant_hash=args.quant_sha256,
+                        snapshot_hash=args.snapshot_sha256,
+                    )
+                )
             )
             return 0
         except (OSError, ValueError, RuntimeError, DatabaseError) as error:

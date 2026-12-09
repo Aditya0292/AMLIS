@@ -8,9 +8,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from apps.cli.assurance import submit_assured
+from apps.cli.replay_ensemble import EnsembleReplay, load_ensemble_replay, recorded_debate
 from apps.cli.research import append_research_call
+from libs.common.model_registry import ModelRegistry
 from libs.contracts import CoordinationMode, OHLCVBar, RegimeState
-from libs.contracts.models import LLMCallRecord, ResearchEvidence
+from libs.contracts.models import AnalystReport, LLMCallRecord, ResearchEvidence
 from libs.contracts.paper import PaperOrder, PaperQuote
 from services.calibration.reliability import CalibrationSample, Signal, fit_reliability
 from services.data_plane import PointInTimeStore
@@ -72,6 +74,7 @@ def _decide(
     provider: Provider,
     mark: datetime,
     records: list[LLMCallRecord],
+    ensemble: EnsembleReplay | None,
 ) -> None:
     bars = store.as_of("SPY", mark)
     last = bars[-1]
@@ -100,8 +103,21 @@ def _decide(
         text=momentum,
     )
     state = RegimeState(timestamp=mark, regime_probs=(1, 0, 0), shock_flag=False, shock_magnitude=0)
+    mode = _MODE
+    context: tuple[ResearchEvidence, ...] = (item,)
+    if ensemble is not None:
+        quant, state = ensemble.infer(bars, mark)
+        mode = CoordinationMode.FULL_DEBATE
+        context += (
+            ResearchEvidence(
+                evidence_id=f"shock:{mark_text}",
+                source="shock",
+                knowable_at=mark,
+                text="Market anomaly detected" if state.shock_flag else "No market anomaly detected",
+            ),
+        )
     route = route_research(
-        state, (_MODE,), lambda role: (item,) if role == item.source else (), requested=_MODE
+        state, (mode,), lambda role: tuple(e for e in context if e.source == role), requested=mode
     )
     _write(
         ledger,
@@ -111,14 +127,30 @@ def _decide(
         quant_probability=quant,
         route=route.action.model_dump(mode="json"),
         evidence_ref=evidence_id,
+        **(
+            {
+                "regime": {
+                    **state.model_dump(mode="json"),
+                    "regime_probs": [round(value, 8) for value in state.regime_probs],
+                    "shock_magnitude": round(state.shock_magnitude, 8),
+                }
+            }
+            if ensemble is not None
+            else {}
+        ),
     )
-    report = meter.call(
-        provider,
-        "technical",
-        "Assess the supplied synthetic technical signal.",
-        route.prefetched,
-        mark,
-    )
+    reports: tuple[AnalystReport, ...] = ()
+    if ensemble is None:
+        report = meter.call(
+            provider,
+            "technical",
+            "Assess the supplied synthetic technical signal.",
+            route.prefetched,
+            mark,
+        )
+    else:
+        reports = recorded_debate(meter, provider, mark, route.prefetched)
+        report = reports[-1] if len(reports) == 8 and reports[-1].role == "facilitator" else None
     _write(
         ledger,
         "replay_research",
@@ -128,6 +160,7 @@ def _decide(
         attempts=sum(record.status == "started" for record in records),
         unavailable=sum(record.status == "unavailable" for record in records),
         simulated_cost_microusd=meter.decision_spent,
+        **({"reports": [r.model_dump(mode="json") for r in reports]} if ensemble is not None else {}),
     )
     if report is None:
         _write(
@@ -141,16 +174,20 @@ def _decide(
 
     signal = {"bull": 0.85, "neutral": 0.5, "bear": 0.15}[report.stance]
     trace = Evidence(evidence_id, "SPY", "close", close_cents, "cents", mark, last.knowable_at)
-    claims = (
-        (NumericClaim(evidence_id, "close", close_cents, "cents"),) if evidence_id in report.citations else ()
-    )
-    earlier = _FIRST - timedelta(days=210)
+    grounded = evidence_id in report.citations
+    if ensemble is not None:
+        grounded = report.stance == "bull" and any(
+            r.role == "technical" and r.stance == "bull" and evidence_id in r.citations for r in reports
+        )
+    claims = (NumericClaim(evidence_id, "close", close_cents, "cents"),) if grounded else ()
+    first_mark = ensemble.marks[0] if ensemble is not None else _FIRST
+    earlier = first_mark - timedelta(days=210)
     calibration = fit_reliability(
         tuple(
             CalibrationSample(0.9, earlier + timedelta(days=i), earlier + timedelta(days=i + 2), i < 180)
             for i in range(200)
         ),
-        _FIRST - timedelta(days=1),
+        first_mark - timedelta(days=1),
     )
     order = PaperOrder(
         request_id=request_id,
@@ -182,19 +219,28 @@ def _decide(
     )
 
 
-def _run(path: Path, store: PointInTimeStore, provider: Provider, run_id: str, models: dict[str, str]) -> str:
+def _run(
+    path: Path,
+    store: PointInTimeStore,
+    provider: Provider,
+    run_id: str,
+    models: dict[str, str],
+    ensemble: EnsembleReplay | None,
+) -> str:
     ledger = AuditLedger(path)
     records: list[LLMCallRecord] = []
-    _write(ledger, "replay_manifest", run_id=run_id, model_sha256=models, synthetic=True)
+    snapshot = {"snapshot_sha256": ensemble.snapshot_sha256} if ensemble is not None else {}
+    _write(ledger, "replay_manifest", run_id=run_id, model_sha256=models, synthetic=True, **snapshot)
 
     def audit(call: LLMCallRecord) -> None:
         append_research_call(ledger, call)
         records.append(call)
 
     meter = Meter(_LIMITS, audit, run_id=run_id)
-    for mark in (_FIRST, _FIRST + timedelta(days=1)):
+    marks = ensemble.marks if ensemble is not None else (_FIRST, _FIRST + timedelta(days=1))
+    for mark in marks:
         records.clear()
-        _decide(ledger, store, meter, provider, mark, records)
+        _decide(ledger, store, meter, provider, mark, records, ensemble)
     return ledger.verify()
 
 
@@ -204,9 +250,21 @@ def run_replay(
     *,
     tape: Path | None = None,
     tape_hash: str | None = None,
+    quant_registry: Path | None = None,
+    quant_hash: str | None = None,
+    snapshot_hash: str | None = None,
 ) -> dict[str, object]:
     if not run_id.strip() or (tape is None) != (tape_hash is None):
         raise ValueError("Supply a run ID and either both tape inputs or neither")
+    if (quant_registry is None) != (quant_hash is None):
+        raise ValueError("Supply both the quant registry and pinned quant hash")
+    if snapshot_hash is not None and quant_hash is None:
+        raise ValueError("A synthetic snapshot requires a pinned quant bundle")
+    ensemble = (
+        load_ensemble_replay(ModelRegistry(quant_registry), quant_hash, snapshot_hash)
+        if quant_registry is not None and quant_hash is not None
+        else None
+    )
     output.mkdir()
     models = {
         "synthetic_tree": sha256(_QUANT.model_dump_json().encode()).hexdigest(),
@@ -214,22 +272,27 @@ def run_replay(
             (getsource(MockProvider) + getsource(ReplayFixtureProvider)).encode()
         ).hexdigest(),
     }
+    if ensemble is not None and quant_hash is not None:
+        models = {
+            "trained_synthetic_quant": quant_hash,
+            "synthetic_research_fixture": sha256(getsource(MockProvider).encode()).hexdigest(),
+        }
     with TemporaryDirectory(prefix="amlis-pipeline-capture-") as directory:
         staging = Path(directory)
         store = PointInTimeStore(staging / "market.db")
-        store.append(_bars())
-        fixture = ReplayFixtureProvider()
+        store.append(ensemble.bars if ensemble is not None else _bars())
+        fixture = MockProvider("synthetic-ensemble-v1") if ensemble is not None else ReplayFixtureProvider()
         captured_head = None
         if tape is None:
             capture = RecordingProvider(fixture, run_id=run_id)
-            captured_head = _run(staging / "captured.db", store, capture, run_id, models)
+            captured_head = _run(staging / "captured.db", store, capture, run_id, models, ensemble)
             tape = output / "responses.json"
             tape_hash = capture.save(tape)
         assert tape_hash is not None
         replay = ReplayProvider(tape, expected_hash=tape_hash, run_id=run_id)
         if (replay.name, replay.model) != (fixture.name, fixture.model):
             raise ValueError("The response tape must identify the synthetic replay fixture")
-        head = _run(output / "paper.db", store, replay, run_id, models)
+        head = _run(output / "paper.db", store, replay, run_id, models, ensemble)
         replay.assert_consumed()
         if captured_head is not None and captured_head != head:
             raise ValueError("Synthetic capture and replay heads differ")
@@ -240,5 +303,7 @@ def run_replay(
         "tape_sha256": tape_hash,
         "ledger_head": head,
     }
+    if ensemble is not None:
+        evidence["snapshot_sha256"] = ensemble.snapshot_sha256
     (output / "evidence.json").write_bytes((json.dumps(evidence, sort_keys=True, indent=2) + "\n").encode())
     return evidence

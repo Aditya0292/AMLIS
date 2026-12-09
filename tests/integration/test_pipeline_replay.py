@@ -3,14 +3,20 @@ import socket
 import sqlite3
 from contextlib import closing
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
 from apps.cli import assurance, paper
 from apps.cli.main import main
+from apps.cli.quant import Bundle, bar_snapshot, synthetic_bars
+from libs.common.model_registry import ModelRegistry
 from libs.contracts.paper import PaperOrder, PaperRiskApproval, content_hash
 from services.ledger.audit import verify_existing
+from services.quant_ensemble.sequence import TemporalModel
+from services.quant_ensemble.stacking import Blender, Logistic
+from services.quant_ensemble.trees import FEATURES, BoostedTrees
 
 
 @pytest.fixture(autouse=True)
@@ -83,6 +89,69 @@ def test_pipeline_replays_retry_and_outage_with_bound_approvals(tmp_path: Path) 
     assert decision["compliance"]["decision"]["cleared"]
     assert decision["compliance"]["order_ref"] == order_hash
     assert decision["compliance"]["risk_ref"] == content_hash(risk)
+
+
+def test_pinned_ensemble_replay_runs_full_debate_without_network(tmp_path: Path) -> None:
+    bars = synthetic_bars()
+    registry = ModelRegistry(tmp_path / "models")
+    snapshot = registry.publish(bar_snapshot(bars))
+    bundle = Bundle(
+        protocol="ADR-0004/v1",
+        symbol="SPY",
+        train_through=bars[181].timestamp,
+        calibration_through=bars[271].timestamp,
+        training_data_sha256=sha256(bar_snapshot(bars[:272])).hexdigest(),
+        device="cpu",
+        features=FEATURES,
+        tree=BoostedTrees(intercept=0.1, stumps=()),
+        temporal=TemporalModel(
+            kernels=((0.0, 0.0, 0.0),) * 4, biases=(0.0,) * 4, weights=(0.0,) * 24, intercept=0.0
+        ),
+        blender=Blender(
+            stack=Logistic(weights=(1.0, 1.0), intercept=-1.0),
+            calibration=Logistic(weights=(1.0,), intercept=0.0),
+        ),
+    )
+    digest = registry.publish(bundle.model_dump_json().encode())
+    capture, replay = tmp_path / "capture", tmp_path / "replay"
+    args = [
+        "replay",
+        "--run-id",
+        "ensemble-test",
+        "--quant-registry",
+        str(registry.directory),
+        "--quant-sha256",
+        digest,
+        "--snapshot-sha256",
+        snapshot,
+    ]
+    assert main([*args, "--output", str(capture)]) == 0
+    evidence = json.loads((capture / "evidence.json").read_bytes())
+    assert evidence["snapshot_sha256"] == snapshot
+    assert evidence["model_sha256"]["trained_synthetic_quant"] == digest
+    assert (
+        main(
+            [
+                *args,
+                "--output",
+                str(replay),
+                "--tape",
+                str(capture / "responses.json"),
+                "--tape-sha256",
+                evidence["tape_sha256"],
+            ]
+        )
+        == 0
+    )
+    assert (capture / "evidence.json").read_bytes() == (replay / "evidence.json").read_bytes()
+    rows = entries(replay / "paper.db")
+    intents = [row for row in rows if row.get("kind") == "replay_intent"]
+    assert len(intents) == 2
+    assert all(row["route"]["coordination_mode"] == "full_debate" for row in intents)
+    assert all(len(row["regime"]["regime_probs"]) == 3 for row in intents)
+    reports = [row for row in rows if row.get("kind") == "replay_research"]
+    assert [row["attempts"] for row in reports] == [8, 8]
+    assert all(row["reports"][-1]["role"] == "facilitator" for row in reports)
 
 
 @pytest.mark.parametrize("gate", ["assess_order", "assess_compliance"])
