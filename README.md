@@ -1,13 +1,34 @@
-# AMLIS: Adaptive Multi-LLM Intelligence System
+<p align="center">
+  <h1>AMLIS: Adaptive Multi-LLM Intelligence System</h1>
+  <b>Point-in-time quant ensemble + multi-LLM research conference + deterministic paper gates, on your own machine.</b><br/>
+  Zero cash spend. Tamper-evident SQLite audit ledger. Calibrated abstention, and an honest "do not trade".
+</p>
 
-Decision-support system (not an autonomous trader). Quant ensemble + multi-LLM research layer + bounded RL
-router, with deterministic risk and compliance gates that no model can override. Paper trading only.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11%2B-blue.svg" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/Mode-Paper%20Only%20(LIVE%20Blocked)-green.svg" alt="Paper Only" />
+  <img src="https://img.shields.io/badge/Coverage-85.08%25%20(220%2B%20tests)-brightgreen.svg" alt="Coverage 85.08%" />
+  <img src="https://img.shields.io/badge/Leakage%20Tests-110%2B%20Passed-success.svg" alt="Leakage Tests" />
+  <img src="https://img.shields.io/badge/System%201-Laya%20(Apache%202.0)-orange.svg" alt="System 1 Laya" />
+</p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#project-progress-summary-repo">Progress (~90% Done)</a> ·
+  <a href="#ai-fundamentals--architecture-repo">AI Architecture</a> ·
+  <a href="#security--multi-step-guardrails-repo">Security & Guardrails</a> ·
+  <a href="#verified-test--evaluation-results-repo">Benchmarks</a> ·
+  <a href="#system-1-fine-tuning-convaiinnovationslaya-repo">Fine-Tuning</a> ·
+  <a href="TIER_STATUS.md">Tier Status</a>
+</p>
+
+> **Decision-support only (`[REPO]`):** AMLIS is not an autonomous trader. Deterministic `risk_gate` and `compliance_gate` in plain Python are the only components that can approve a simulated paper fill; `LIVE` mode is permanently blocked.
 
 ## Team
 | Member | Role |
 |---|---|
+| Aditya | Core builder (solo lead for remaining tasks, data, contracts, gates, ledger) |
 | Vedant | Core builder (GPU work, fine-tuning lead) |
-| Aditya | Core builder (data, contracts, gates, ledger) |
 | Rushikesh | Supporting builder (docs, loaders, simple features, CLI, reports) |
 
 ## Quickstart
@@ -128,6 +149,31 @@ python -m venv .venv
 - **Live Free Hosted Groq Run & Replay:** `amlis run --hosted-provider groq --confirm-billing-disabled` (`openai/gpt-oss-120b`) executed at **`$0` (`0 micro-USD`)** and replayed offline byte-for-byte to ledger head `c704844181d70d7a57556edf640fe288b1de7e38d731ab25406ca17e93cf7c58`.
 - **Private Massive SPY Preflight:** `amlis report market-sample --start 2026-12-01 --end 2026-12-09` captured `7` unadjusted daily SPY bars (`response_sha256` `ad73c52b2b68c89814a151b8c5940735d3d936cfb7c11d8fbe994755a921d1ed`).
 - **Hypotheses (`docs/report/h1-h5.md`, `h6-h10.md`):** `H7` Rejected; `H1`–`H6`, `H8`–`H10` Inconclusive until full historical real-data study completes.
+
+---
+
+## System 1 Fine-Tuning (`convaiinnovations/laya`) `[REPO]`
+
+AMLIS uses **[Laya](https://github.com/NandhaKishorM/laya)** (`laya==0.5.6`) as its local System 1 decision engine, pinned to the pretrained Apache-2.0 English encoder **[`convaiinnovations/laya`](https://huggingface.co/convaiinnovations/laya)** (ModernBERT-large, ~421M parameters, revision `246177e5cb70334c9831c0730864a93c836aac8f`).
+
+```powershell
+# 1. Export point-in-time dataset from a verified audit ledger
+.\.venv\Scripts\amlis.exe system1 dataset path\to\paper.db --expected-head <HEAD> --code-version v1 --validation-start <ISO> --test-start <ISO> --embargo-seconds 86400 --output data\system1.json
+
+# 2. Fine-tune a specific head on CUDA (RTX 4050 compatible with --cpu-optimizer)
+.\.venv\Scripts\amlis.exe system1 train data\system1.json --dataset-sha256 <SHA256> --base artifacts\laya-base --task verifier_grounding --seed 17 --epochs 1 --cpu-optimizer --run-dir artifacts\grounding-17
+
+# 3. Serve locally on loopback in advisory shadow mode
+.\.venv\Scripts\amlis.exe system1 serve artifacts\grounding-17 --manifest-sha256 <MANIFEST_SHA256> --device cpu --port 8091
+```
+
+See [System 1 training guide](docs/guides/system1-training.md) and [Tier 7 H9 benchmark](docs/benchmarks/tier7-h9.md) for full reproducibility details.
+
+## Honest Limits `[REPO]`
+
+* **Synthetic baseline vs. real data:** End-to-end paper execution and benchmarks currently run on synthetic `SPY` bars (plus a 7-bar Massive `SPY` preflight sample and live public Crypto/FX spot quotes). Real multi-month historical evaluation (`H1`–`H10`) is still open.
+* **RL Router (`H7`):** Disabled after failing the overfit diagnostic (`0.60 > 0.20`); static routing remains the default.
+* **System 1 (`H9`):** Trained heads reach `100%` on synthetic templates, but remain outside the approval gates until benchmarked against a matched real LLM on independent labels.
 
 ## Structure
 ```
