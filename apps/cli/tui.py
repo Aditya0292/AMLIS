@@ -40,16 +40,19 @@ def badge(tag: str, *, color: bool = False) -> str:
 
 
 def banner(*, color: bool = False) -> str:
-    art = (
-        " █████╗ ███╗   ███╗██╗     ██╗███████╗\n"
-        "██╔══██╗████╗ ████║██║     ██║██╔════╝\n"
-        "███████║██╔████╔██║██║     ██║███████╗\n"
-        "██╔══██║██║╚██╔╝██║██║     ██║╚════██║\n"
-        "██║  ██║██║ ╚═╝ ██║███████╗██║███████║\n"
-        "╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚═╝╚══════╝"
+    rows = (
+        (" █████╗ ███╗   ███╗██╗     ██╗███████╗", "       ▄▄██▄▄"),
+        ("██╔══██╗████╗ ████║██║     ██║██╔════╝", "      ██▀  ▀██"),
+        ("███████║██╔████╔██║██║     ██║███████╗", "     ██  ✦   ██"),
+        ("██╔══██╗██║╚██╔╝██║██║     ██║╚════██║", "     ██  ▀▄  ██"),
+        ("██║  ██║██║ ╚═╝ ██║███████╗██║███████║", "    ██▀    ▀███"),
+        ("╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚═╝╚══════╝", "   ▀▀        ▀▀"),
+    )
+    art = "\n".join(
+        f"{_paint(left, '36;1', color=color)}{_paint(right, '38;5;166', color=color)}" for left, right in rows
     )
     subtitle = "[ ADAPTIVE MULTI-LLM INTELLIGENCE SYSTEM ]  v0.1.0  [PAPER ONLY]"
-    return f"{_paint(art, '36;1', color=color)}\n{_paint(subtitle, '90', color=color)}"
+    return f"{art}\n{_paint(subtitle, '90', color=color)}"
 
 
 def panel(title: str, lines: Sequence[str], *, border_code: str = "37", color: bool = False) -> str:
