@@ -11,3 +11,124 @@ assets:
     quantity_precision: 0
     trading_hours: "09:30-16:00 America/New_York"
     enabled: true
+  - symbol: "NIFTYBEES"
+    asset_class: "equity"
+    base_currency: "NIFTYBEES"
+    quote_currency: "INR"
+    tick_size: 0.01
+    lot_size: 1.0
+    min_order_size: 1.0
+    price_precision: 2
+    quantity_precision: 0
+    trading_hours: "09:15-15:30 Asia/Kolkata"
+    enabled: false
+  - symbol: "RELIANCE.NS"
+    asset_class: "equity"
+    base_currency: "RELIANCE"
+    quote_currency: "INR"
+    tick_size: 0.05
+    lot_size: 1.0
+    min_order_size: 1.0
+    price_precision: 2
+    quantity_precision: 0
+    trading_hours: "09:15-15:30 Asia/Kolkata"
+    enabled: false
+  - symbol: "EURUSD"
+    asset_class: "fx"
+    base_currency: "EUR"
+    quote_currency: "USD"
+    tick_size: 0.0001
+    lot_size: 1000.0
+    min_order_size: 1000.0
+    price_precision: 4
+    quantity_precision: 0
+    trading_hours: "00:00-23:59 UTC"
+    enabled: false
+  - symbol: "GLD"
+    asset_class: "commodity"
+    base_currency: "GLD"
+    quote_currency: "USD"
+    tick_size: 0.01
+    lot_size: 1.0
+    min_order_size: 1.0
+    price_precision: 2
+    quantity_precision: 0
+    trading_hours: "09:30-16:00 America/New_York"
+    enabled: false
+  - symbol: "USO"
+    asset_class: "commodity"
+    base_currency: "USO"
+    quote_currency: "USD"
+    tick_size: 0.01
+    lot_size: 1.0
+    min_order_size: 1.0
+    price_precision: 2
+    quantity_precision: 0
+    trading_hours: "09:30-16:00 America/New_York"
+    enabled: false
+  - symbol: "XLE"
+    asset_class: "equity"
+    base_currency: "XLE"
+    quote_currency: "USD"
+    tick_size: 0.01
+    lot_size: 1.0
+    min_order_size: 1.0
+    price_precision: 2
+    quantity_precision: 0
+    trading_hours: "09:30-16:00 America/New_York"
+    enabled: false
+  - symbol: "QQQ"
+    asset_class: "equity"
+    base_currency: "QQQ"
+    quote_currency: "USD"
+    tick_size: 0.01
+    lot_size: 1.0
+    min_order_size: 1.0
+    price_precision: 2
+    quantity_precision: 0
+    trading_hours: "09:30-16:00 America/New_York"
+    enabled: false
+  - symbol: "USDINR"
+    asset_class: "fx"
+    base_currency: "USD"
+    quote_currency: "INR"
+    tick_size: 0.0025
+    lot_size: 1000.0
+    min_order_size: 1000.0
+    price_precision: 4
+    quantity_precision: 0
+    trading_hours: "00:00-23:59 UTC"
+    enabled: false
+  - symbol: "GBPUSD"
+    asset_class: "fx"
+    base_currency: "GBP"
+    quote_currency: "USD"
+    tick_size: 0.0001
+    lot_size: 1000.0
+    min_order_size: 1000.0
+    price_precision: 4
+    quantity_precision: 0
+    trading_hours: "00:00-23:59 UTC"
+    enabled: false
+  - symbol: "BTCUSD"
+    asset_class: "crypto"
+    base_currency: "BTC"
+    quote_currency: "USD"
+    tick_size: 0.01
+    lot_size: 0.001
+    min_order_size: 0.001
+    price_precision: 2
+    quantity_precision: 4
+    trading_hours: "00:00-23:59 UTC"
+    enabled: false
+  - symbol: "ETHUSD"
+    asset_class: "crypto"
+    base_currency: "ETH"
+    quote_currency: "USD"
+    tick_size: 0.01
+    lot_size: 0.01
+    min_order_size: 0.01
+    price_precision: 2
+    quantity_precision: 3
+    trading_hours: "00:00-23:59 UTC"
+    enabled: false

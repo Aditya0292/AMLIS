@@ -8,6 +8,50 @@ from pathlib import Path
 MODE = "DEMO"
 
 
+def _read_env_setting(path: Path, key: str) -> str:
+    if not path.is_file():
+        raise ValueError(f"Missing {path} for {key}")
+    values = [
+        value.strip().strip("\"'")
+        for line in path.read_text(encoding="utf-8-sig").splitlines()
+        for name, sep, value in (line.partition("="),)
+        if sep and name.strip() == key
+    ]
+    if len(values) != 1 or not values[0] or any(ch.isspace() for ch in values[0]):
+        raise ValueError(f"Set exactly one {key} in the ignored local {path} file")
+    return values[0]
+
+
+def _build_hosted_provider(args: argparse.Namespace) -> object | None:
+    if args.hosted_provider is None:
+        return None
+    from services.llm_research.free_hosted import (
+        DEFAULT_FREE_MODELS,
+        FreeHostedProvider,
+        QuotaGuard,
+        http_hosted_transport,
+    )
+
+    name = str(args.hosted_provider)
+    model = str(args.hosted_model or DEFAULT_FREE_MODELS[name])
+    env_path = Path(".env")
+    env_keys = {
+        "groq": "GROQ_API_KEY",
+        "openrouter": "OPENROUTER_API_KEY",
+        "cloudflare": "CLOUDFLARE_API_TOKEN",
+    }
+    api_key = _read_env_setting(env_path, env_keys[name])
+    account_id = _read_env_setting(env_path, "CLOUDFLARE_ACCOUNT_ID") if name == "cloudflare" else ""
+    transport = http_hosted_transport(name, api_key, account_id=account_id)
+    return FreeHostedProvider(
+        name,
+        model,
+        transport,
+        billing_disabled_confirmed=bool(args.confirm_billing_disabled),
+        quota=QuotaGuard(int(args.hosted_quota)),
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="amlis", description="AMLIS decision-support CLI (DEMO mode only)")
     parser.add_argument("--version", action="store_true", help="print version and mode")
@@ -32,6 +76,17 @@ def main(argv: list[str] | None = None) -> int:
     showcase.add_argument(
         "--coordination", choices=tuple(CoordinationMode), default=CoordinationMode.QUANT_ONLY
     )
+    desk_cmd = commands.add_parser("desk", help="launch the interactive user-logged-in hedge-fund desk")
+    desk_cmd.add_argument("--user", help="user profile ID to sign in directly")
+    desk_cmd.add_argument(
+        "--workspace",
+        type=Path,
+        default=Path("artifacts/users"),
+        help="directory for per-user ledgers and runs",
+    )
+    inspect_cmd = commands.add_parser("inspect", help="inspect a recorded agent report from a run or ledger")
+    inspect_cmd.add_argument("target", type=Path, help="run directory or paper.db path")
+    inspect_cmd.add_argument("--agent", help="agent role name (e.g. bull, facilitator)")
     run = commands.add_parser("run", help="train, debate and verify the offline synthetic paper pipeline")
     run.add_argument("--output", type=Path, required=True, help="new directory for the complete run")
     run.add_argument("--run-id", default="synthetic-paper-v1")
@@ -47,6 +102,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     replay.add_argument("--quant-sha256", help="pinned SHA-256 of the trained synthetic bundle")
     replay.add_argument("--snapshot-sha256", help="pinned synthetic bars in the same registry")
+    for target in (run, replay):
+        target.add_argument(
+            "--hosted-provider",
+            choices=("groq", "openrouter", "cloudflare"),
+            help="opt-in free hosted provider for synthetic research",
+        )
+        target.add_argument("--hosted-model", help="allowlisted free model override")
+        target.add_argument(
+            "--confirm-billing-disabled",
+            action="store_true",
+            help="confirm the hosted account cannot incur billed spend",
+        )
+        target.add_argument(
+            "--hosted-quota",
+            type=int,
+            default=32,
+            help="maximum hosted calls reserved for this run (including retries)",
+        )
     route = paper.add_parser("route", help="select a static offline research mode")
     route.add_argument("--coordination", choices=tuple(CoordinationMode), required=True)
     route.add_argument("--calendar-csv", type=Path, help="preview prefetch for a point-in-time calendar CSV")
@@ -59,6 +132,18 @@ def main(argv: list[str] | None = None) -> int:
     verify = ledger.add_parser("verify", help="verify a SQLite audit chain without writing")
     verify.add_argument("path", type=Path)
     verify.add_argument("--expected-head")
+    data_cmd = commands.add_parser("data").add_subparsers(dest="data", required=True)
+    ingest_cmd = data_cmd.add_parser("ingest", help="ingest point-in-time market CSV bars into SQLite")
+    ingest_cmd.add_argument("csv_path", type=Path)
+    ingest_cmd.add_argument("--db", type=Path, required=True)
+    ingest_cmd.add_argument("--as-of", required=True, help="timezone-aware ISO ingest cutoff")
+    ingest_cmd.add_argument("--tz", default="UTC", help="default timezone for naive CSV timestamps")
+    massive_cmd = data_cmd.add_parser(
+        "ingest-massive", help="ingest a private Massive aggregate bars.json into SQLite"
+    )
+    massive_cmd.add_argument("json_path", type=Path)
+    massive_cmd.add_argument("--db", type=Path, required=True)
+    massive_cmd.add_argument("--as-of", required=True, help="timezone-aware ISO ingest cutoff")
     system1 = commands.add_parser("system1").add_subparsers(dest="system1", required=True)
     dataset = system1.add_parser("dataset", help="export a point-in-time dataset from a pinned audit ledger")
     dataset.add_argument("path", type=Path)
@@ -118,16 +203,19 @@ def main(argv: list[str] | None = None) -> int:
         import json
         from sqlite3 import Error as DatabaseError
         from sys import stderr
+        from typing import cast
 
         from apps.cli.run import run_sample, terminal_summary
+        from services.llm_research.provider import Provider
 
         try:
+            provider = cast(Provider | None, _build_hosted_provider(args))
             if args.format == "text":
                 print(
                     "AMLIS | Training the synthetic ensemble and replaying the research graph...",
                     file=stderr,
                 )
-            run_evidence = run_sample(args.output, args.run_id, args.device)
+            run_evidence = run_sample(args.output, args.run_id, args.device, provider=provider)
             if args.format == "json":
                 print(json.dumps(run_evidence, sort_keys=True))
             else:
@@ -143,10 +231,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "replay":
         import json
         from sqlite3 import Error as DatabaseError
+        from typing import cast
 
         from apps.cli.replay import run_replay
+        from services.llm_research.provider import Provider
 
         try:
+            provider = cast(Provider | None, _build_hosted_provider(args))
             print(
                 json.dumps(
                     run_replay(
@@ -157,12 +248,66 @@ def main(argv: list[str] | None = None) -> int:
                         quant_registry=args.quant_registry,
                         quant_hash=args.quant_sha256,
                         snapshot_hash=args.snapshot_sha256,
+                        provider=provider,
                     )
                 )
             )
             return 0
         except (OSError, ValueError, RuntimeError, DatabaseError) as error:
             parser.exit(2, f"synthetic replay halted: {error}\n")
+    if args.command == "data":
+        import json
+        from datetime import datetime
+        from sqlite3 import Error as DatabaseError
+
+        from services.data_plane import PointInTimeStore
+        from services.data_plane.ingest import ingest_market_csv, ingest_massive_json
+
+        try:
+            store = PointInTimeStore(args.db)
+            if args.data == "ingest-massive":
+                with args.json_path.open(encoding="utf-8") as source:
+                    bars = ingest_massive_json(store, source, as_of=datetime.fromisoformat(args.as_of))
+            else:
+                with args.csv_path.open(encoding="utf-8", newline="") as source:
+                    bars = ingest_market_csv(
+                        store,
+                        source,
+                        as_of=datetime.fromisoformat(args.as_of),
+                        default_timezone=args.tz,
+                    )
+            print(
+                json.dumps(
+                    {
+                        "ingested": len(bars),
+                        "symbols": sorted({bar.symbol for bar in bars}),
+                        "db": str(args.db.resolve()),
+                    }
+                )
+            )
+            return 0
+        except (OSError, ValueError, DatabaseError) as error:
+            parser.exit(2, f"data ingest: {error}\n")
+    if args.command == "inspect":
+        from sqlite3 import Error as DatabaseError
+
+        from apps.cli.run import inspect_agent_view
+        from apps.cli.tui import supports_color
+
+        try:
+            print(inspect_agent_view(args.target, args.agent, color=supports_color()))
+            return 0
+        except (OSError, ValueError, DatabaseError) as error:
+            parser.exit(2, f"inspect: {error}\n")
+    if args.command == "desk":
+        from sqlite3 import Error as DatabaseError
+
+        from apps.cli.desk import run_desk_session
+
+        try:
+            return run_desk_session(args.workspace, user_id=args.user)
+        except (OSError, ValueError, DatabaseError) as error:
+            parser.exit(2, f"desk: {error}\n")
     if args.command == "demo":
         import json
         from sqlite3 import Error as DatabaseError
@@ -397,6 +542,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.version:
         print(f"amlis 0.1.0 [{MODE}]")
         return 0
+    if args.command is None:
+        from sqlite3 import Error as DatabaseError
+
+        from apps.cli.desk import run_desk_session
+
+        try:
+            return run_desk_session(Path("artifacts/users"))
+        except (OSError, ValueError, DatabaseError) as error:
+            parser.exit(2, f"desk: {error}\n")
     parser.print_help()
     return 0
 

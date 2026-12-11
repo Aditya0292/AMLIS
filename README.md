@@ -62,7 +62,72 @@ python -m venv .venv
 
 [REPO] With the project environment active, run `amlis demo` to exercise the offline SPY desk. It starts with a fresh ledger and verifies a fill, the persistent halt, a resized fill after resume, the LIVE veto and the final audit head. The printed ledger path can be passed to `amlis ledger verify` or `amlis health`. Use `--db` to choose a new ledger path.
 
-[REPO] See the [engineering and evaluation report](docs/report/README.md) for verified results, model details and release evidence.
+[REPO] See the [engineering and evaluation report](docs/report/README.md) for verified results, model details and release evidence, and [TIER_STATUS.md](TIER_STATUS.md) for the full tier-wise (`T0.1`–`T8.7`) breakdown.
+
+---
+
+## Project Progress Summary (`[REPO]`)
+
+**Overall status: ~88%–90% of the engineering system is built and verified; ~10%–12% remains** (full historical real-data `H1`–`H10` evaluation, plugging in custom external LSTM/Transformer checkpoints if desired, and final release tagging).
+
+### What Is Built & Verified
+- **Interactive Terminal UI (`amlis`):** Running `amlis` with no subcommand launches the box-drawn ANSI desk (`apps/cli/tui.py`, `apps/cli/desk.py`) with `SYSTEM TELEMETRY & BALANCES`, per-user isolated SQLite ledgers, and 8 interactive actions (`[1]` SPY Quant + Debate, `[2]` PnL Study, `[3]` Paper Order, `[4]` Kill Switch, `[5]` Exit, `[6]` Multi-Market 8-Analyst Roundtable, `[7]` Audit Inspector / `amlis inspect`, `[8]` Guarded Query Assistant with KV Cache).
+- **Authentication (`apps/cli/auth.py`):** Supabase GoTrue REST auth (Email + Password, Phone + SMS OTP, Google OAuth) with automatic local offline profile fallback.
+- **Multi-Market & Free Data Adapters (`services/data_plane/`):**
+  - US (`SPY`, `QQQ`), Indian NSE (`NIFTYBEES`, `RELIANCE.NS`), Commodities & Energy (`GLD`, `USO`, `XLE`), Forex (`EURUSD`, `USDINR`, `GBPUSD`), and Crypto (`BTCUSD`, `ETHUSD`) configured in `libs/config/defaults/assets.yaml`.
+  - Free public spot feeds (Coinbase Crypto, Frankfurter/ECB FX, public RSS news with UTC `knowable_at` filtering), Massive unadjusted SPY capture (`amlis report market-sample`) + `amlis data ingest-massive`, and IST/UTC CSV ingestion (`amlis data ingest`).
+- **Multi-LLM Research & Free Hosted Execution (`services/llm_research/`):**
+  - Evidence-linked debate handoffs preserving `role`, `stance`, `rationale`, and `citations` (`debate.py`), `trace_original_citations()`, 16 configured role prompts (`research.yaml`), OKF + point-in-time `Reflection` prompt wiring, and bounded parallel batching (`compile_research_batched`).
+  - Zero-spend free-hosted adapter (`--hosted-provider groq|openrouter|cloudflare --confirm-billing-disabled`) with `QuotaGuard`, deterministic tape capture/replay, and `QueryCache` LRU KV response caching.
+- **Core Quant, Regime, Gates, Ledger & System 1:** Boosted stumps + temporal CNN + logistic calibration stack, 3-state HMM + rank-1 shock autoencoder, scheduled-event prefetching, deterministic `risk_gate` + `compliance_gate`, paper execution (`LIVE` blocked), hash-chained SQLite audit ledger, and 4 fine-tuned local System 1 (Laya) heads wired in `system1_shadow` mode.
+
+### What Is Remaining (`[PROPOSED]` / `[UNKNOWN]`)
+1. **Full Historical Real-Data Ingestion (`T0.5`):** Expand beyond the 7-bar Massive SPY preflight capture to a frozen multi-month/year historical SPY and NSE/FX/Commodity dataset (plus optional integration of external trained LSTM/Transformer weights via `ModelRegistry`).
+2. **Real-Data Hypothesis Evaluation (`T8.5`–`T8.6`):** Run matched arms (`quant-only`, `single-LLM`, `majority-vote`, `full-debate`, `System 1`) on the frozen historical window to resolve `H1`–`H6` and `H8`–`H10` (`H7` RL router is already rejected per ADR-0005).
+3. **Final Report & Release (`T8.7`):** Record final `H1`–`H10` verdicts in `docs/report/` and merge `develop` -> `main` with release tag.
+
+---
+
+## AI Fundamentals & Architecture (`[REPO]`)
+
+1. **Dual-Process Decision Architecture:**
+   - **System 2 (Slow, Deliberative):** Quant Ensemble (Boosted Trees + Temporal CNN + Logistic Calibration) + 3-State Volatility HMM + Rank-1 Shock Autoencoder + LangGraph Multi-Agent Conference (8 Analysts -> Bull/Bear/Base Debate -> Facilitator -> Risky/Neutral/Safe -> Trader Synthesis).
+   - **System 1 (Fast, Local):** 4 fine-tuned **Laya** transformer heads (`router_escalation`, `event_severity`, `verifier_grounding`, `compliance_check`) trained on RTX 4050 and served locally in advisory `system1_shadow` mode (~265.7 ms p50 loopback).
+2. **Point-in-Time Knowledge & Caching:**
+   - **OKF RAG (`services/knowledge/resolver.py`):** SHA-256 verified Markdown bundles with `knowable_at` vintage selection.
+   - **KV Response Cache (`services/llm_research/query_cache.py`):** Bounded LRU cache (`QueryCache`) isolating private account queries per `user_id|ledger_head` while sharing public market/macro answers across users at 0 tokens.
+
+---
+
+## Security & Multi-Step Guardrails (`[REPO]`)
+
+1. **Point-in-Time (PIT) Anti-Leakage:** Every market bar, macro event, RSS headline, and knowledge bundle carries a UTC `knowable_at` timestamp enforced by `assert_point_in_time()` and **110+ leakage tests**.
+2. **Deterministic Execution Boundary:** `risk_gate` and `compliance_gate` are plain Python with zero ML or network imports (enforced by `import-linter`). No LLM or quant model can place or override an order. `LIVE` mode is permanently blocked.
+3. **Anti-Hallucination Citation Grounding:** `Meter.call()` validates strict `AnalystReport` JSON and rejects any directional stance (`bull`/`bear`) without valid `citations` from its input evidence.
+4. **Zero-Spend Hosted Policy (`FreeHostedProvider`):** Requires `--confirm-billing-disabled`, allowlists free models only, enforces `QuotaGuard`, disables paid/model fallbacks, and halts if reported cost != `$0`.
+5. **Query & Credential Guardrails:** `check_query_guardrails()` blocks queries referencing `.env`, API keys, passwords, `supabase` secrets, other users' accounts, system prompts, or gate bypasses. Secrets stay in gitignored `.env`.
+6. **Tamper-Evident Audit:** Every decision, model hash, shadow prediction, and paper fill is recorded in an append-only SHA-256 hash-chained SQLite ledger (`amlis ledger verify`).
+
+---
+
+## Verified Test & Evaluation Results (`[REPO]`)
+
+### Automated Quality Gates (`.\check.ps1` on Windows, 2026-12-11)
+| Check | Scope | Result |
+|---|---|---|
+| **Lint & Formatting (`ruff`)** | 345 Python files | **Passed** |
+| **Static Types (`mypy --strict`)** | 103 source files | **Passed** (0 errors) |
+| **Service Boundaries (`import-linter`)** | 142 files, 592 deps | **4/4 contracts kept, 0 broken** |
+| **Leakage Test Suite** | `tests/leakage/` | **110+ passed** (IST/UTC, PIT, grounding, calendar, S1) |
+| **Full Test Suite & Coverage** | `tests/` | **220+ passed**, **85.08% coverage** (gate >= 80%) |
+
+### Quantitative & Model Benchmarks (`[REPO]`)
+- **Synthetic SPY Quant & Mock Research (`docs/report/README.md`):** OOS boundary `2025-01-17 UTC`, execution `2025-01-20` to `2025-05-19 UTC`, 5 bps/side, zero slippage/dividends: Calibrated Quant Stack Brier `0.2598`, net return `0.62%` (matched buy-and-hold); Mock single `4.04%`, vote `3.75%`, debate `4.04%`.
+- **Tier 4 RL Router (`docs/benchmarks/tier4-h7.md`):** **`H7` Not Supported.** Overfit diagnostic `0.60` (> `0.20` rejection threshold); Fitted-Q scored `-0.00341` vs static quant `-0.00173`. Kept outside active routing per ADR-0005.
+- **Tier 7 System 1 Laya (`docs/benchmarks/tier7-h9.md`):** 4 heads trained on RTX 4050 (3 seeds) achieved `100%` accuracy on synthetic fixture templates and `265.7 ms` p50 serial loopback latency (`H9` remains Inconclusive pending matched real-LLM baseline).
+- **Live Free Hosted Groq Run & Replay:** `amlis run --hosted-provider groq --confirm-billing-disabled` (`openai/gpt-oss-120b`) executed at **`$0` (`0 micro-USD`)** and replayed offline byte-for-byte to ledger head `c704844181d70d7a57556edf640fe288b1de7e38d731ab25406ca17e93cf7c58`.
+- **Private Massive SPY Preflight:** `amlis report market-sample --start 2026-12-01 --end 2026-12-09` captured `7` unadjusted daily SPY bars (`response_sha256` `ad73c52b2b68c89814a151b8c5940735d3d936cfb7c11d8fbe994755a921d1ed`).
+- **Hypotheses (`docs/report/h1-h5.md`, `h6-h10.md`):** `H7` Rejected; `H1`–`H6`, `H8`–`H10` Inconclusive until full historical real-data study completes.
 
 ## Structure
 ```

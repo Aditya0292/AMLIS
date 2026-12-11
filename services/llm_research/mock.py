@@ -2,6 +2,7 @@
 
 import json
 
+from services.llm_research.debate import parse_debate_stance
 from services.llm_research.provider import Completion
 
 
@@ -25,10 +26,12 @@ class MockProvider:
                 stance = "bull"
             if signal == "signal=negative" or role == "bear":
                 stance = "bear"
+            if signal == "Market anomaly detected":
+                stance = "bear"
         if role == "facilitator":
             votes = [item for item in inputs if item["source"] == "debate"]
-            bulls = [item for item in votes if item["text"] == "stance=bull"]
-            bears = [item for item in votes if item["text"] == "stance=bear"]
+            bulls = [item for item in votes if parse_debate_stance(item["text"]) == "bull"]
+            bears = [item for item in votes if parse_debate_stance(item["text"]) == "bear"]
             if len(bulls) > len(votes) / 2 and len(votes) == 3:
                 stance, citations = "bull", [item["evidence_id"] for item in bulls]
             elif len(bears) > len(votes) / 2 and len(votes) == 3:

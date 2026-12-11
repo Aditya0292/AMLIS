@@ -1,6 +1,7 @@
 """Compose a deterministic synthetic SPY decision and paper execution replay."""
 
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from inspect import getsource
@@ -16,17 +17,23 @@ from libs.contracts.models import AnalystReport, LLMCallRecord, ResearchEvidence
 from libs.contracts.paper import PaperOrder, PaperQuote
 from services.calibration.reliability import CalibrationSample, Signal, fit_reliability
 from services.data_plane import PointInTimeStore
+from services.data_plane.calendar import CalendarStore
 from services.feature_plane.technical import technical_features
 from services.ledger.audit import AuditLedger
+from services.llm_research.debate import trace_original_citations
+from services.llm_research.free_hosted import FREE_MODELS
 from services.llm_research.mock import MockProvider
 from services.llm_research.provider import Completion, Limits, Meter, Provider
 from services.llm_research.recording import RecordingProvider, ReplayProvider
 from services.quant_ensemble.trees import BoostedTrees, Stump
+from services.router.calendar import scheduled_prefetch
 from services.router.static import route_research
+from services.system1.serving import AdvisoryRequest, ModelAdvisory
 from services.trust_assurance.verifier import Evidence, NumericClaim
 
 _FIRST = datetime(2026, 1, 5, 21, tzinfo=UTC)
 _LIMITS = Limits(1, 2, 4096, 8192, 16384, "synthetic-replay-microusd-v1", 128, retry_attempts=1)
+_HOSTED_LIMITS = Limits(0, 0, 0, 0, 0, "hosted-free-v1", 512, retry_attempts=1)
 _MODE = CoordinationMode.QUANT_PLUS_ONE_LLM
 _QUANT = BoostedTrees(intercept=0.0, stumps=(Stump(feature=0, threshold=0.5, left=-2.0, right=2.0),))
 
@@ -75,6 +82,10 @@ def _decide(
     mark: datetime,
     records: list[LLMCallRecord],
     ensemble: EnsembleReplay | None,
+    *,
+    calendar: CalendarStore | None = None,
+    lead_minutes: int = 30,
+    shadow_advisories: Sequence[ModelAdvisory] = (),
 ) -> None:
     bars = store.as_of("SPY", mark)
     last = bars[-1]
@@ -105,10 +116,33 @@ def _decide(
     state = RegimeState(timestamp=mark, regime_probs=(1, 0, 0), shock_flag=False, shock_magnitude=0)
     mode = _MODE
     context: tuple[ResearchEvidence, ...] = (item,)
+    prefetch_targets = (
+        scheduled_prefetch(calendar.as_of(mark), mark, timedelta(minutes=lead_minutes))
+        if calendar is not None
+        else ()
+    )
     if ensemble is not None:
         quant, state = ensemble.infer(bars, mark)
         mode = CoordinationMode.FULL_DEBATE
+        fundamental_signal = "signal=positive" if last.close > features["sma_50"] else "signal=negative"
+        calendar_text = (
+            "Scheduled: " + ", ".join(f"{t.event_id}@{t.event_time.isoformat()}" for t in prefetch_targets)
+            if prefetch_targets
+            else "No scheduled macro event in synthetic window"
+        )
         context += (
+            ResearchEvidence(
+                evidence_id=f"fundamental:{mark_text}",
+                source="fundamental",
+                knowable_at=last.knowable_at,
+                text=fundamental_signal,
+            ),
+            ResearchEvidence(
+                evidence_id=f"calendar:{mark_text}",
+                source="calendar",
+                knowable_at=mark,
+                text=calendar_text,
+            ),
             ResearchEvidence(
                 evidence_id=f"shock:{mark_text}",
                 source="shock",
@@ -128,6 +162,11 @@ def _decide(
         route=route.action.model_dump(mode="json"),
         evidence_ref=evidence_id,
         **(
+            {"scheduled_prefetch": [t.model_dump(mode="json") for t in prefetch_targets]}
+            if calendar is not None
+            else {}
+        ),
+        **(
             {
                 "regime": {
                     **state.model_dump(mode="json"),
@@ -139,6 +178,19 @@ def _decide(
             else {}
         ),
     )
+    if shadow_advisories:
+        shadow_state = f"symbol=SPY;mark={mark_text};quant={quant:.4f};shock={state.shock_flag}"
+        shadow_results = [
+            advisory.predict(AdvisoryRequest(state=shadow_state)).model_dump(mode="json")
+            for advisory in shadow_advisories
+        ]
+        _write(
+            ledger,
+            "system1_shadow",
+            request_id=request_id,
+            decision_at=mark_text,
+            advisories=shadow_results,
+        )
     reports: tuple[AnalystReport, ...] = ()
     if ensemble is None:
         report = meter.call(
@@ -176,9 +228,7 @@ def _decide(
     trace = Evidence(evidence_id, "SPY", "close", close_cents, "cents", mark, last.knowable_at)
     grounded = evidence_id in report.citations
     if ensemble is not None:
-        grounded = report.stance == "bull" and any(
-            r.role == "technical" and r.stance == "bull" and evidence_id in r.citations for r in reports
-        )
+        grounded = report.stance == "bull" and evidence_id in trace_original_citations(report, reports)
     claims = (NumericClaim(evidence_id, "close", close_cents, "cents"),) if grounded else ()
     first_mark = ensemble.marks[0] if ensemble is not None else _FIRST
     earlier = first_mark - timedelta(days=210)
@@ -226,6 +276,10 @@ def _run(
     run_id: str,
     models: dict[str, str],
     ensemble: EnsembleReplay | None,
+    *,
+    calendar: CalendarStore | None = None,
+    lead_minutes: int = 30,
+    shadow_advisories: Sequence[ModelAdvisory] = (),
 ) -> str:
     ledger = AuditLedger(path)
     records: list[LLMCallRecord] = []
@@ -236,11 +290,23 @@ def _run(
         append_research_call(ledger, call)
         records.append(call)
 
-    meter = Meter(_LIMITS, audit, run_id=run_id)
+    limits = _HOSTED_LIMITS if (provider.name, provider.model) in FREE_MODELS else _LIMITS
+    meter = Meter(limits, audit, run_id=run_id)
     marks = ensemble.marks if ensemble is not None else (_FIRST, _FIRST + timedelta(days=1))
     for mark in marks:
         records.clear()
-        _decide(ledger, store, meter, provider, mark, records, ensemble)
+        _decide(
+            ledger,
+            store,
+            meter,
+            provider,
+            mark,
+            records,
+            ensemble,
+            calendar=calendar,
+            lead_minutes=lead_minutes,
+            shadow_advisories=shadow_advisories,
+        )
     return ledger.verify()
 
 
@@ -253,9 +319,15 @@ def run_replay(
     quant_registry: Path | None = None,
     quant_hash: str | None = None,
     snapshot_hash: str | None = None,
+    provider: Provider | None = None,
+    calendar_csv: Path | None = None,
+    lead_minutes: int = 30,
+    shadow_advisories: Sequence[ModelAdvisory] = (),
 ) -> dict[str, object]:
     if not run_id.strip() or (tape is None) != (tape_hash is None):
         raise ValueError("Supply a run ID and either both tape inputs or neither")
+    if provider is not None and tape is not None:
+        raise ValueError("Cannot combine a live provider with a recorded tape")
     if (quant_registry is None) != (quant_hash is None):
         raise ValueError("Supply both the quant registry and pinned quant hash")
     if snapshot_hash is not None and quant_hash is None:
@@ -277,22 +349,56 @@ def run_replay(
             "trained_synthetic_quant": quant_hash,
             "synthetic_research_fixture": sha256(getsource(MockProvider).encode()).hexdigest(),
         }
+    if provider is not None:
+        models["research_provider"] = f"{provider.name}:{provider.model}"
     with TemporaryDirectory(prefix="amlis-pipeline-capture-") as directory:
         staging = Path(directory)
         store = PointInTimeStore(staging / "market.db")
         store.append(ensemble.bars if ensemble is not None else _bars())
-        fixture = MockProvider("synthetic-ensemble-v1") if ensemble is not None else ReplayFixtureProvider()
+        calendar: CalendarStore | None = None
+        if calendar_csv is not None:
+            calendar = CalendarStore(staging / "calendar.db")
+            with calendar_csv.open(encoding="utf-8", newline="") as source:
+                calendar.load_csv(source)
+        if provider is not None:
+            fixture: Provider = provider
+        elif ensemble is not None:
+            fixture = MockProvider("synthetic-ensemble-v1")
+        else:
+            fixture = ReplayFixtureProvider()
         captured_head = None
         if tape is None:
             capture = RecordingProvider(fixture, run_id=run_id)
-            captured_head = _run(staging / "captured.db", store, capture, run_id, models, ensemble)
+            captured_head = _run(
+                staging / "captured.db",
+                store,
+                capture,
+                run_id,
+                models,
+                ensemble,
+                calendar=calendar,
+                lead_minutes=lead_minutes,
+                shadow_advisories=shadow_advisories,
+            )
             tape = output / "responses.json"
             tape_hash = capture.save(tape)
         assert tape_hash is not None
         replay = ReplayProvider(tape, expected_hash=tape_hash, run_id=run_id)
         if (replay.name, replay.model) != (fixture.name, fixture.model):
-            raise ValueError("The response tape must identify the synthetic replay fixture")
-        head = _run(output / "paper.db", store, replay, run_id, models, ensemble)
+            if (replay.name, replay.model) not in FREE_MODELS:
+                raise ValueError("The response tape must identify the synthetic replay fixture")
+            models["research_provider"] = f"{replay.name}:{replay.model}"
+        head = _run(
+            output / "paper.db",
+            store,
+            replay,
+            run_id,
+            models,
+            ensemble,
+            calendar=calendar,
+            lead_minutes=lead_minutes,
+            shadow_advisories=shadow_advisories,
+        )
         replay.assert_consumed()
         if captured_head is not None and captured_head != head:
             raise ValueError("Synthetic capture and replay heads differ")

@@ -10,10 +10,16 @@ from math import log
 from apps.cli.quant import Bundle, bar_snapshot, quant_inputs, synthetic_bars
 from libs.common.model_registry import ModelRegistry
 from libs.common.pit import assert_point_in_time
-from libs.contracts import OHLCVBar, RegimeState
+from libs.contracts import KnowledgeRef, OHLCVBar, RegimeState
 from libs.contracts.models import AnalystReport, ResearchEvidence
+from services.llm_research.analysts import for_analyst
 from services.llm_research.config import load_research_config
-from services.llm_research.debate import DEBATE_ROLES, debate_evidence
+from services.llm_research.debate import (
+    ADVISORY_ROLES,
+    DEBATE_ROLES,
+    build_role_prompt,
+    debate_evidence,
+)
 from services.llm_research.graph import compile_research
 from services.llm_research.provider import Meter, Provider
 from services.quant_ensemble.trees import FEATURES
@@ -93,6 +99,10 @@ def recorded_debate(
     provider: Provider,
     mark: datetime,
     evidence: tuple[ResearchEvidence, ...],
+    *,
+    include_advisory: bool = False,
+    reflection_summary: str = "",
+    knowledge: tuple[tuple[KnowledgeRef, str], ...] = (),
 ) -> tuple[AnalystReport, ...]:
     config = load_research_config()
 
@@ -100,13 +110,23 @@ def recorded_debate(
         def run(history: tuple[AnalystReport, ...]) -> AnalystReport | None:
             if role == "facilitator":
                 inputs = debate_evidence(tuple(r for r in history if r.role in DEBATE_ROLES[:3]), mark)
-            elif role in DEBATE_ROLES:
+            elif role == "trader":
+                inputs = debate_evidence(
+                    tuple(r for r in history if r.role in ("facilitator", *ADVISORY_ROLES[:3])),
+                    mark,
+                )
+            elif role in (*DEBATE_ROLES, *ADVISORY_ROLES):
                 inputs = evidence + debate_evidence(history, mark)
             else:
-                inputs = tuple(item for item in evidence if item.source == role)
-            return meter.call(provider, role, config.prompts[role], inputs, mark)
+                inputs = for_analyst(evidence, role, mark)
+            prompt = build_role_prompt(
+                config.prompts[role],
+                reflection=reflection_summary,
+                knowledge=knowledge,
+            )
+            return meter.call(provider, role, prompt, inputs, mark)
 
         return run
 
-    roles = ANALYST_ROLES + DEBATE_ROLES
+    roles = ANALYST_ROLES + DEBATE_ROLES + (ADVISORY_ROLES if include_advisory else ())
     return compile_research(tuple((role, stage(role)) for role in roles))({"history": ()})["history"]

@@ -21,3 +21,7 @@ prompts:
   bear: Present the strongest bearish interpretation supported by evidence.
   base: Present the most likely interpretation supported by evidence.
   facilitator: Weigh preceding stances and produce one evidence-based recommendation.
+  risky: Assess upside asymmetry and tail opportunity supported by evidence.
+  neutral: Assess balanced risk-reward and key uncertainties supported by evidence.
+  safe: Assess capital preservation, downside risks, and reasons to abstain.
+  trader: Synthesize the facilitator recommendation and risk perspectives into one paper stance.
