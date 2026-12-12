@@ -1,0 +1,27 @@
+version: fixture-v1
+limits:
+  input_price: 1
+  output_price: 2
+  call: 40000
+  decision: 200000
+  run: 4000000
+  price_version: synthetic-microusd-v1
+  max_output: 128
+  retry_attempts: 1
+prompts:
+  technical: Assess the technical signal using only supplied evidence.
+  fundamental: Assess fundamental evidence and state any gaps.
+  news: Assess published news and its potential relevance.
+  calendar: Assess scheduled economic releases.
+  shock: Assess unscheduled events separately from the calendar.
+  cross_asset: Assess corroborating cross-asset evidence.
+  sentiment: Assess published sentiment evidence.
+  company_news: Assess issuer-specific published news.
+  bull: Present the strongest bullish interpretation supported by evidence.
+  bear: Present the strongest bearish interpretation supported by evidence.
+  base: Present the most likely interpretation supported by evidence.
+  facilitator: Weigh preceding stances and produce one evidence-based recommendation.
+  risky: Assess upside asymmetry and tail opportunity supported by evidence.
+  neutral: Assess balanced risk-reward and key uncertainties supported by evidence.
+  safe: Assess capital preservation, downside risks, and reasons to abstain.
+  trader: Synthesize the facilitator recommendation and risk perspectives into one paper stance.

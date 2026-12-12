@@ -8,7 +8,7 @@ types:
 arch:
 	lint-imports
 test:
-	pytest
+	pytest --cov=apps --cov=services --cov=libs --cov-report=term-missing --cov-fail-under=80
 leakage:
 	pytest tests/leakage
-check: lint types arch test
+check: lint types arch leakage test

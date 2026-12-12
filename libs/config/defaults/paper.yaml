@@ -1,0 +1,9 @@
+initial_cash_cents: 10000000
+max_order_bps: 500
+max_position_bps: 1500
+max_correlated_bps: 2000
+max_drawdown_bps: 1000
+kelly_fraction_bps: 2500
+fee_bps: 5
+quote_age_seconds: 60
+approval_seconds: 30
