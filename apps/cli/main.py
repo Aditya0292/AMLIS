@@ -266,8 +266,13 @@ def main(argv: list[str] | None = None) -> int:
         try:
             store = PointInTimeStore(args.db)
             if args.data == "ingest-massive":
-                with args.json_path.open(encoding="utf-8") as source:
-                    bars = ingest_massive_json(store, source, as_of=datetime.fromisoformat(args.as_of))
+                from apps.cli.market_sample import verified_snapshot
+
+                snapshot, observed = verified_snapshot(args.json_path)
+                cutoff = datetime.fromisoformat(args.as_of)
+                if cutoff.utcoffset() is None or observed > cutoff:
+                    raise ValueError("Snapshot unavailable at the requested cutoff")
+                bars = ingest_massive_json(store, snapshot, as_of=cutoff, observed_at=observed)
             else:
                 with args.csv_path.open(encoding="utf-8", newline="") as source:
                     bars = ingest_market_csv(

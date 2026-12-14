@@ -5,6 +5,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from http.client import HTTPMessage
+from io import StringIO
 from math import isfinite
 from pathlib import Path
 from typing import IO
@@ -73,6 +74,25 @@ def _validated_count(raw: bytes, start: date, end: date) -> int:
         if not (0 < low <= min(opened, closed) <= max(opened, closed) <= high and volume >= 0):
             raise ValueError("Inconsistent aggregate prices or volume")
     return len(rows)
+
+
+def verified_snapshot(path: Path) -> tuple[StringIO, datetime]:
+    """Bind a captured SPY file to its receipt before passing it to the store."""
+    receipt = json.loads(path.with_name("evidence.json").read_bytes())
+    raw = path.read_bytes()
+    if not isinstance(receipt, dict) or receipt.get("response_sha256") != sha256(raw).hexdigest():
+        raise ValueError("Snapshot and receipt checksum do not match")
+    try:
+        observed = datetime.fromisoformat(receipt["observed_at"])
+        start = date.fromisoformat(receipt["requested_start"])
+        end = date.fromisoformat(receipt["requested_end"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Invalid snapshot receipt timestamps") from None
+    if observed.utcoffset() != timedelta(0) or end >= observed.date() or end < start:
+        raise ValueError("Expected completed dates and a UTC receipt")
+    if _validated_count(raw, start, end) != receipt.get("bar_count"):
+        raise ValueError("Snapshot bar count differs from receipt")
+    return StringIO(raw.decode()), observed
 
 
 def capture(

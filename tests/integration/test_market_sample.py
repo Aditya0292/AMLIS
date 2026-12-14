@@ -63,3 +63,8 @@ def test_private_sample_preserves_source_and_rejects_adjusted_bars(
     assert evidence["response_sha256"] == sha256(raw).hexdigest()
     assert (output / "bars.json").read_bytes() == raw
     assert "fixture-only" not in (output / "evidence.json").read_text()
+    snapshot = output / "bars.json"
+    market_sample.verified_snapshot(snapshot)
+    snapshot.write_bytes(raw + b" ")
+    with pytest.raises(ValueError, match="checksum"):
+        market_sample.verified_snapshot(snapshot)

@@ -70,6 +70,16 @@ def test_cli_data_ingest_massive_json(tmp_path: Path, capsys) -> None:  # type: 
         encoding="utf-8",
     )
     db_path = tmp_path / "massive.db"
+    from hashlib import sha256
+
+    receipt = {
+        "response_sha256": sha256(json_path.read_bytes()).hexdigest(),
+        "requested_start": "2026-12-01",
+        "requested_end": "2026-12-01",
+        "observed_at": "2026-12-02T12:00:00+00:00",
+        "bar_count": 1,
+    }
+    (tmp_path / "evidence.json").write_text(json.dumps(receipt), encoding="utf-8")
     code = main(
         [
             "data",
@@ -78,13 +88,15 @@ def test_cli_data_ingest_massive_json(tmp_path: Path, capsys) -> None:  # type: 
             "--db",
             str(db_path),
             "--as-of",
-            "2026-12-01T21:00:00+00:00",
+            "2026-12-02T12:00:00+00:00",
         ]
     )
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["ingested"] == 1
     assert payload["symbols"] == ["SPY"]
-    bars = PointInTimeStore(db_path).as_of("SPY", datetime(2026, 12, 1, 21, 0, tzinfo=UTC))
+    store = PointInTimeStore(db_path)
+    assert not store.as_of("SPY", datetime(2026, 12, 1, 21, 0, tzinfo=UTC))
+    bars = store.as_of("SPY", datetime(2026, 12, 2, 12, 0, tzinfo=UTC))
     assert len(bars) == 1
     assert bars[0].close == 604.0

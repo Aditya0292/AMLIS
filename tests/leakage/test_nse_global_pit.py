@@ -55,3 +55,11 @@ def test_massive_bar_is_invisible_before_21_00_utc(tmp_path: Path) -> None:
     )
     with pytest.raises(LookAheadError):
         ingest_massive_json(store, payload, as_of=datetime(2026, 12, 1, 20, 59, tzinfo=UTC))
+    payload.seek(0)
+    observed = datetime(2026, 12, 3, 12, tzinfo=UTC)
+    with pytest.raises(LookAheadError):
+        ingest_massive_json(store, payload, as_of=datetime(2026, 12, 2, tzinfo=UTC), observed_at=observed)
+    payload.seek(0)
+    ingest_massive_json(store, payload, as_of=observed, observed_at=observed)
+    assert not store.as_of("SPY", datetime(2026, 12, 3, 11, 59, tzinfo=UTC))
+    assert store.as_of("SPY", observed)[0].knowable_at == observed

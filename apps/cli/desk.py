@@ -187,10 +187,13 @@ def run_eight_analyst_roundtable(
     clock: Callable[[], datetime],
     *,
     use_live_groq: bool = False,
+    billing_disabled_confirmed: bool = False,
 ) -> tuple[str, tuple[AnalystReport, ...]]:
     """Run all 8 analysts + debate + trader synthesis and format a roundtable CLI view."""
+    if use_live_groq and not billing_disabled_confirmed:
+        raise ValueError("Confirm billing is disabled before hosted research")
     now = clock().astimezone(UTC)
-    note = _live_symbol_note(symbol, clock)
+    note = "Synthetic demo only" if use_live_groq else _live_symbol_note(symbol, clock)
     all_analysts = TECHNICAL_FUNDAMENTAL + EVENT_ANALYSTS + ISSUER_ANALYSTS
     evidence = tuple(
         ResearchEvidence(
@@ -206,6 +209,8 @@ def run_eight_analyst_roundtable(
     provider: Provider = MockProvider(f"desk-roundtable/{symbol}")
     limits = Limits(0, 0, 1000, 50000, 50000, "free", 256)
     groq_key = _groq_key_optional() if use_live_groq else None
+    if use_live_groq and groq_key is None:
+        raise ValueError("Hosted research requires a configured key")
     if groq_key is not None:
         provider = cast(
             Provider,
@@ -213,7 +218,7 @@ def run_eight_analyst_roundtable(
                 "groq",
                 "openai/gpt-oss-120b",
                 http_hosted_transport("groq", groq_key),
-                billing_disabled_confirmed=True,
+                billing_disabled_confirmed=billing_disabled_confirmed,
                 quota=QuotaGuard(20),
             ),
         )
@@ -249,6 +254,7 @@ def format_roundtable(symbol: str, market_note: str, reports: tuple[AnalystRepor
     lines = [
         "+------------------------------------------------------------------------------+",
         f"| AMLIS 8-ANALYST ROUNDTABLE :: {symbol:<46} |",
+        "| DEMO ONLY - technical and fundamental signals are synthetic.                  |",
         f"| Feed: {market_note:<70} |",
         "+------------------+----------+------------------------------------------------+",
         "| Analyst          | Stance   | Summary & Citation                             |",
@@ -332,6 +338,7 @@ def answer_desk_query(
     cache: QueryCache,
     *,
     use_live_groq: bool = False,
+    billing_disabled_confirmed: bool = False,
 ) -> CachedAnswer:
     """Answer an account PnL or global market query with guardrails and KV caching."""
     cleaned = check_query_guardrails(query)
@@ -339,6 +346,10 @@ def answer_desk_query(
     is_account = any(term in cleaned.casefold() for term in account_terms)
     scope = f"account:{study.user_id}" if is_account else "public:global"
     context_digest = study.ledger_head if is_account else "market-knowledge-v1"
+    if use_live_groq and not is_account:
+        if not billing_disabled_confirmed:
+            raise ValueError("Confirm billing is disabled before hosted research")
+        scope = f"hosted:{study.user_id}"
     key = cache.make_key(scope, cleaned, context_digest)
     cached = cache.get(key)
     if cached is not None:
@@ -367,10 +378,18 @@ def answer_desk_query(
                         "question": cleaned,
                     }
                 )
-                reply = transport("openai/gpt-oss-120b", prompt, 256)
-                parsed = json.loads(reply.completion.text)
-                answer = str(parsed.get("rationale") or reply.completion.text)
-            except (OSError, ValueError, json.JSONDecodeError):
+                provider = FreeHostedProvider(
+                    "groq",
+                    "openai/gpt-oss-120b",
+                    transport,
+                    billing_disabled_confirmed=billing_disabled_confirmed,
+                    quota=QuotaGuard(1),
+                )
+                parsed = json.loads(provider.complete(prompt, 512).text)
+                if not isinstance(parsed, dict) or not isinstance(parsed.get("rationale"), str):
+                    raise ValueError("Invalid hosted answer")
+                answer = parsed["rationale"]
+            except OSError:
                 answer = (
                     "Global market summary (offline fallback): evaluate macro regime, "
                     "fundamental earnings/rates, and deterministic risk limits before trading."
@@ -506,9 +525,7 @@ def run_desk_session(
             raw_q = in_stream.readline()
             try:
                 study = study_pnl(profile, now)
-                res = answer_desk_query(
-                    raw_q, study, query_cache, use_live_groq=_groq_key_optional() is not None
-                )
+                res = answer_desk_query(raw_q, study, query_cache)
                 tag = (
                     "CACHE HIT | 0 tokens | $0.00"
                     if res.cache_hit

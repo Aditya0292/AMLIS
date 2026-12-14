@@ -85,34 +85,44 @@ def ingest_massive_json(
     stream: TextIO,
     *,
     as_of: datetime,
+    observed_at: datetime | None = None,
 ) -> tuple[OHLCVBar, ...]:
     """Ingest a private Massive unadjusted aggregate JSON snapshot into PointInTimeStore."""
     if as_of.utcoffset() is None:
         raise ValueError("Ingest cutoff as_of requires a timezone")
+    available = observed_at if observed_at is not None else as_of
+    assert_point_in_time(available, as_of)
     payload = json.load(stream)
     if (
         not isinstance(payload, dict)
         or not isinstance(payload.get("ticker"), str)
         or payload.get("adjusted") is not False
         or payload.get("status") != "OK"
+        or payload.get("next_url")
     ):
         raise ValueError("Expected an unadjusted Massive aggregate JSON payload")
     symbol = payload["ticker"].strip()
     rows = payload.get("results")
-    if not isinstance(rows, list) or not rows:
+    if not isinstance(rows, list) or not rows or payload.get("resultsCount", len(rows)) != len(rows):
         raise ValueError("Expected nonempty Massive aggregate rows")
     bars: list[OHLCVBar] = []
     for row in rows:
+        if not isinstance(row, dict) or type(row.get("t")) is not int:
+            raise ValueError("Invalid daily aggregate timestamp")
+        if any(type(row.get(k)) not in (int, float) for k in ("o", "h", "l", "c", "v")):
+            raise ValueError("Invalid daily aggregate fields")
         stamp_ms = row["t"]
-        # Massive daily aggregate timestamps mark session start/day; stamp UTC close at 21:00 UTC.
+        # Conservative session label. Availability comes from the snapshot receipt.
         day = datetime.fromtimestamp(stamp_ms / 1000, tz=UTC).date()
         close_ts = datetime.combine(day, datetime.min.time(), tzinfo=UTC) + timedelta(hours=21)
-        assert_point_in_time(close_ts, as_of)
+        assert_point_in_time(close_ts, available)
+        if bars and bars[-1].timestamp >= close_ts:
+            raise ValueError("Expected unique increasing aggregate dates")
         bars.append(
             OHLCVBar(
                 symbol=symbol,
                 timestamp=close_ts,
-                knowable_at=close_ts,
+                knowable_at=available,
                 open=float(row["o"]),
                 high=float(row["h"]),
                 low=float(row["l"]),

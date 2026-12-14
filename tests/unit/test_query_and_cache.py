@@ -57,3 +57,24 @@ def test_desk_option_8_runs_with_guardrail_and_cache(tmp_path: Path, monkeypatch
     assert "AMLIS QUERY ASSISTANT (NEW" in out
     assert "AMLIS QUERY ASSISTANT (CACHE HIT | 0 tokens | $0.00)" in out
     assert "Guardrail blocked query" in out
+
+
+def test_desk_key_presence_cannot_authorize_hosted_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.cli import desk
+
+    def clock() -> datetime:
+        return datetime(2026, 12, 11, tzinfo=UTC)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(desk, "_groq_key_optional", lambda: "fixture")
+    monkeypatch.setattr(desk, "http_hosted_transport", lambda *args: pytest.fail("Unexpected dispatch"))
+    study = study_pnl(login_profile("a", tmp_path / "users", clock), clock)
+    with pytest.raises(ValueError, match="billing"):
+        answer_desk_query("Explain CPI", study, QueryCache(), use_live_groq=True)
+    with pytest.raises(ValueError, match="billing"):
+        desk.run_eight_analyst_roundtable("SPY", clock, use_live_groq=True)
+    run_desk_session(
+        tmp_path / "users", stdin=io.StringIO("user\n8\nExplain CPI\n5\n"), stdout=io.StringIO(), clock=clock
+    )
